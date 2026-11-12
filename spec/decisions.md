@@ -1,0 +1,55 @@
+# Unresolved decisions and tradeoffs
+
+**Backend decided 2026-11-12: build a small custom library and CLI** (see below). The public API, record shapes, and the other choices below remain draft, not hidden commitments or an implementation plan.
+
+## Build, adopt, or wrap
+
+**Decided 2026-11-12: build.** Assay is a small local library and CLI over its own record store, with one adapter per project. No third-party backend is adopted or wrapped, and no backend-agnostic layer or second backend is planned.
+
+Reasoning. Every candidate read below leaves Assay owning import identity and no-op reimport, artifact content identity and availability states, origin and warnings, policy-free comparison, and the per-project adapters. Adopting or wrapping would replace only storage, query, and a UI this specification does not want, and would add a runtime or account and a mapping layer. The hosted candidates also cannot keep the private corpus in place outside Enterprise plans. No candidate passes both the large-private-artifact criterion and the reimport criterion. A probe of the riskiest parts of the custom path against the real Sobremesa and Pho evidence found no blocker: folded call counts and cost matched Sobremesa's summaries, a natural observation key was unique, reimport was a no-op and an altered copy was kept as a conflict, all artifact availability states were distinguishable, and the whole corpus imported in well under a second.
+
+Limits of the evidence. The candidates were read from documentation, not run, so the decision rests on the argument above, not on measured failures. The probe did not exercise reassessment through a project scorer, the comparison policy hook, export, or replay lineage. Reopen the decision if comparison or export proves much larger than expected, if a UI or multi-user review becomes a real need, or if a candidate adds non-Enterprise external artifact references with upsert-style ingestion (Langfuse) or a documented write API, import schema, and 1.0 release (Promptfoo). The record contract should stay backend-independent and the store behind a narrow interface so the choice stays reversible.
+
+The shortlist considered was:
+
+- **Braintrust:** a candidate for the agent-evaluation workflow and TypeScript integration. As of 2026-11-12 its [documentation](https://docs.braintrust.dev/evaluate/run-in-code.md) describes experiments as immutable snapshots that record inputs, outputs, scores, and metadata, and versioned datasets. It is hosted by default; keeping data in the customer's cloud (bring-your-own-cloud) and referencing external attachments are Enterprise features. Re-scoring existing outputs without rerunning the task and Bun support are not stated.
+- **MLflow:** a candidate for general experiment tracking across agents and vision. As of 2026-11-12 its [documentation](https://mlflow.org/docs/latest/ml/tracking/) describes a local server with a SQLite store and no account, runs with params, metrics, tags, and artifacts, and re-evaluation of saved traces without rerunning the application. Its primary SDK is Python; the TypeScript SDK documented covers tracing only, so other logging goes through REST. Bun support, referencing external artifacts without copying, artifact content hashes, and a general export are not stated. The "code versions" capability has not been checked.
+- **Langfuse** and **Promptfoo** (second documentation pass, 2026-11-12): Langfuse needs six services to self-host, duplicates re-sent traces, and references external artifacts only on Enterprise plans. Promptfoo has no documented write API or import schema, models the eval rather than the observation, and is pre-1.0.
+- **A small custom library and CLI:** chosen, as above.
+
+These findings come from documentation only, not from hands-on use with representative artifacts, and neither platform has been shown to satisfy the complete specification. Neither one's documentation describes a no-op reimport, content-addressed external artifacts, or comparison that withholds improvement claims; any adoption option would likely still need an Assay layer for those. Pricing and plan limits change and must be rechecked before selection.
+
+The comparison used the same existing Sobremesa and Pho evidence and asked:
+
+- Can saved outputs be recorded and reassessed without rerunning the system under test?
+- Can prior assessments and human judgments remain recoverable after corrections?
+- Can case overlap, incomplete coverage, and meaningful project-specific regressions be inspected?
+- Can large private artifacts stay in appropriate locations with reliable identities and export?
+- How much integration, ongoing operation, and dependency maintenance does the choice introduce?
+- Does adoption remove more custom machinery than it adds?
+
+Adopting directly, wrapping one platform, and building a custom store were separate outcomes; building was chosen. A backend-agnostic abstraction or multiple-backend support is not worthwhile.
+
+## Open design choices
+
+| Question | Tradeoff and current leaning |
+| --- | --- |
+| Is fully offline use required? | **Decided 2026-11-12: not required.** Hosted or hybrid options remain eligible, but only under the data-handling constraints in [requirements](requirements.md#evidence-expectations): no evidence leaves the project's location without explicit per-project opt-in. Local-first remains the default behavior. |
+| Does Assay own a public record format? | **Follows from the build decision (2026-11-12):** yes, Assay owns its record format. The exact record shapes remain illustrative until the first milestone pins them. |
+| What persistence is sufficient? | **Leaning SQLite through Bun's built-in `bun:sqlite`** (no dependency, no service), with artifacts left where the project keeps them and referenced by locator and digest. A probe imported the evidence of both projects in under a second into a store smaller than its input. Not final until the first milestone pins the schema. |
+| What evidence is copied? | Snapshots support later reassessment; references avoid duplicating large or sensitive data but can break. The minimum data-handling constraints in [requirements](requirements.md#evidence-expectations) apply regardless; retention periods and the export format remain open. |
+| How much source state is retained? | Commit and dirty-path metadata are cheap but insufficient to reproduce uncommitted behavior. Patches or source bundles improve recovery and require privacy and size decisions. |
+| How are adapters invoked? | **In-process TypeScript on Bun** (decided 2026-11-12); subprocesses only if runtime coupling hurts. **Adapter code lives in the consuming repo** (decided 2026-11-12); the interface and conformance suite are built and defined in Assay. No plugin ecosystem is needed to answer this. |
+| Does an experiment need its own entity? | A question and grouping may suffice; a richer entity can express hypotheses and decisions but adds bookkeeping. Prefer the lighter interpretation until needed. |
+| How are human review and decisions represented? | Assessments can hold judgments; dedicated records can express amendments, adjudication, or sign-off more clearly. Preserve provenance without building a review platform. |
+| How does comparison express uncertainty? | Counts, deltas, overlap, and coverage are broadly useful. Statistical conclusions require domain-specific sampling and pairing assumptions; no universal test is selected. |
+| When does a project protocol permit reassessment? | Reusable outputs save work; held-out evaluation may deliberately forbid repeated judgment. The project remains authoritative, but the concrete enforcement boundary is open. |
+| What does the shared run lifecycle own? | Delegation creates one entry point cheaply. Shared retries, cancellation, scheduling, and spend controls add coupling and are deferred unless demonstrated duplication justifies them. |
+| Where do records live across projects? | A common index improves discovery; project-local stores simplify isolation and portability. **Per-project store by default** (decided 2026-11-12), private and outside every repository and the vault, with a global index only if cross-project listing proves needed. Ownership, suite discovery, and baseline selection need explicit semantics. |
+| Is an agent skill part of the first useful interface? | It could improve disciplined use with little runtime complexity. Its content and packaging remain open; no MCP service or embedded agent is assumed. |
+
+## Scope discipline
+
+Sobremesa's framework and Pho's evaluation stores are sources of requirements and potentially reusable code. Neither is selected as the foundation because it is mature or readily available. Ossa's runtime architecture likewise does not dictate Assay's shape.
+
+The design remains proportional if it makes evidence easier to recover, compare, and reassess across the two demonstrated consumers while preserving their existing evaluators. General-purpose execution infrastructure, a new UI, or a new service needs additional evidence of benefit.

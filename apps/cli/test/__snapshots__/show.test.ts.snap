@@ -1,0 +1,81 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`the text a person reads show, for a mock run with an unsigned bank and a dirty tree 1`] = `
+"run gamma-2030-03-05   (native, suite answers)
+  record      run:sha256:<id>
+  project     demo
+  status      completed
+  question    Synthetic question for gamma-2030-03-05
+  started     2030-03-01T09:00:00.000Z
+  origin      mock
+  source      commit f0a1b2c; working tree dirty; changed paths src/prompts/answer.ts, src/bank/questions.json
+  dataset     synthetic-set-v1
+  digests     scenario digests cover input
+  config      {"mode":"mock","repetitions":1}
+  imported    from <project>/runs/gamma-2030-03-05
+              by adapter reference 1.0.0 at 2030-06-01T00:00:00.000Z (refbench gamma-2030-03-05)
+
+WARNING unsigned_bank: The question bank has not been signed off, so results from this run are not evidence about the system.
+WARNING dirty_tree: The working tree had uncommitted changes when this run was made, so its commit does not identify its code.
+    details: {"changedPaths":["src/prompts/answer.ts","src/bank/questions.json"]}
+
+ARMS (2)
+  A0-base "Arm A0-base"; origin mock
+    3 trials: completed 3, failed 0, skipped 0, interrupted 0
+    calls 3 (live 0, mock 3, replay 0); billed $0.0000 over 0 calls; not billed 3; unknown cost 0; outcome never recorded 0
+    configuration: {"temperature":0,"variant":"A0-base"}
+  A1-terse "Arm A1-terse"; origin mock
+    3 trials: completed 3, failed 0, skipped 0, interrupted 0
+    calls 3 (live 0, mock 3, replay 0); billed $0.0000 over 0 calls; not billed 3; unknown cost 0; outcome never recorded 0
+    configuration: {"temperature":0,"variant":"A1-terse"}
+
+SELECTED  6 trials: completed 6, failed 0, skipped 0, interrupted 0
+  calls 6 (live 0, mock 6, replay 0); billed $0.0000 over 0 calls; not billed 6; unknown cost 0; outcome never recorded 0
+
+TRIALS (6)
+  A0-base / sc-01 / 0: completed; origin mock; 1 call, not billed; 1 output
+  A0-base / sc-02 / 0: completed; origin mock; 1 call, not billed; 1 output
+  A0-base / sc-03 / 0: completed; origin mock; 1 call, not billed; 1 output
+  A1-terse / sc-01 / 0: completed; origin mock; 1 call, not billed; 1 output
+  A1-terse / sc-02 / 0: completed; origin mock; 1 call, not billed; 1 output
+  A1-terse / sc-03 / 0: completed; origin mock; 1 call, not billed; 1 output
+
+FAILURES (0): trials that did not complete
+  none
+
+ARTIFACTS (6, verified now against the files they point at): referenced 6
+  referenced   A0-base/sc-01.0.txt (outputs/A0-base/sc-01.0.txt, 53 bytes)
+  referenced   A0-base/sc-02.0.txt (outputs/A0-base/sc-02.0.txt, 53 bytes)
+  referenced   A0-base/sc-03.0.txt (outputs/A0-base/sc-03.0.txt, 53 bytes)
+  referenced   A1-terse/sc-01.0.txt (outputs/A1-terse/sc-01.0.txt, 54 bytes)
+  referenced   A1-terse/sc-02.0.txt (outputs/A1-terse/sc-02.0.txt, 54 bytes)
+  referenced   A1-terse/sc-03.0.txt (outputs/A1-terse/sc-03.0.txt, 54 bytes)
+
+ASSESSMENTS (2)
+  original · arm A0-base · assessment:sha256:<id>
+    evaluator gates revision 3 (deterministic); scorer commit f0a1b2c; expectations expectations-v1
+    members 3: original 3, amended 0, carried forward 0; unassessed 0
+    supersedes: nothing (an original population)
+    metrics: gates_passed=10, gates_total=12, pending_review=3, pass_rate=0.8333
+  original · arm A1-terse · assessment:sha256:<id>
+    evaluator gates revision 3 (deterministic); scorer commit f0a1b2c; expectations expectations-v1
+    members 3: original 3, amended 0, carried forward 0; unassessed 0
+    supersedes: nothing (an original population)
+    metrics: gates_passed=11, gates_total=12, pending_review=3, pass_rate=0.9167
+
+CONFLICTS: none
+"
+`;
+
+exports[`the text a person reads import, for the same run 1`] = `
+"imported refbench source (version 1) from <project>/runs/gamma-2030-03-05 into project demo
+store <project>/xdg/assay/projects/demo/store.sqlite
+stored 22, unchanged 0, conflicts 0 (of 22 records)
+  source      stored 1, unchanged 0, conflicts 0
+  run         stored 1, unchanged 0, conflicts 0
+  observation stored 6, unchanged 0, conflicts 0
+  artifact    stored 6, unchanged 0, conflicts 0
+  evaluation  stored 6, unchanged 0, conflicts 0
+  assessment  stored 2, unchanged 0, conflicts 0
+"
+`;

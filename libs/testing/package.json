@@ -1,0 +1,17 @@
+{
+  "name": "@assay/testing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./conformance": "./src/conformance.ts",
+    "./workspace": "./src/workspace.ts"
+  },
+  "dependencies": {
+    "@assay/adapter-contract": "workspace:*",
+    "@assay/artifacts": "workspace:*",
+    "@assay/records": "workspace:*",
+    "@assay/store": "workspace:*"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@assay/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "assay": "./src/bin.ts"
+  },
+  "exports": {
+    ".": "./src/main.ts"
+  },
+  "dependencies": {
+    "@assay/adapter-contract": "workspace:*",
+    "@assay/inspect": "workspace:*",
+    "@assay/records": "workspace:*",
+    "@assay/store": "workspace:*"
+  },
+  "devDependencies": {
+    "@assay/testing": "workspace:*"
+  }
+}

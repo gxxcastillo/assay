@@ -38,7 +38,16 @@ Importing the same source observation again does not create another execution, a
 
 Small records and large artifacts may have different storage arrangements. External files can remain project-managed, but references carry content identity where available and availability failures are explicit. Export should preserve evidence relationships as well as aggregate metrics.
 
-The store is local and custom (decided 2026-11-12); it is leaning towards SQLite through `bun:sqlite`. No service, database schema, global data directory, locking scheme, or garbage-collection policy has been selected. Atomicity, concurrent writers, import deduplication, and schema evolution need concrete answers in the first milestone.
+The store is local and custom (decided 2026-11-12): SQLite through `bun:sqlite`, one file per project, behind a narrow interface that does not expose the engine. The answers to the persistence questions, as built:
+
+- **Location.** `$XDG_DATA_HOME/assay/projects/<project>/store.sqlite`, or `~/.local/share/assay/projects/<project>/store.sqlite` when that variable is unset. Directories are created owner-only (0700) and files 0600. A default location that would fall inside a git repository or the memory vault is refused; an explicit path overrides the default, for tests. There is no global index.
+- **Atomicity and idempotence.** An import is one transaction, so an interrupted or refused import leaves no records and no relationships. Every reference to another record's exact version must resolve inside the transaction. Repeating an import is a no-op; the same identity with different content is stored beside the first version and reported, and the first-stored version is the default read. Physical locations and import attempts are kept as provenance (`sightings`) and take no part in identity.
+- **Concurrent writers** are serialized by the database write lock. A writer waits up to a bounded time (5 s by default) and then fails with an explicit busy error, having written nothing; because imports are idempotent the caller can retry. Readers are not blocked by a writer.
+- **Schema evolution.** The store records its schema version in the file and refuses to open a file from a version this build does not read, newer or older, with a message that says which, before changing it. There is no migration yet.
+- **Active runs.** The status of a run still in progress is a mutable record separate from the immutable run record; storing the completed run record ends the status, and a later status update is refused.
+- **Access restriction.** A project can be marked restricted in its store with a stated reason. Every read of evidence refuses while the mark is set and says why; export reuses the same check. The mark guards against accidental exposure through Assay, not against a person with access to the file.
+
+No service or garbage-collection policy has been selected.
 
 Private photo and family data make data location and retention material design concerns. Local-first is the default behavior. Fully offline operation is not required (decided 2026-11-12); the store has no network code, and a hosted destination would need explicit per-project opt-in under the data-handling constraints in [requirements](requirements.md#evidence-expectations). Hashing private content is not anonymization, and project-owned access restrictions continue to apply.
 

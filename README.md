@@ -4,6 +4,24 @@ Assay is a proposed shared evaluation tool for recording evidence, assessing res
 
 The initial use cases come from Sobremesa's agent evaluations and Pho's vision and photo-workflow evaluations. Ossa is a prospective consumer. Each project continues to define what it evaluates and what better means.
 
-**Status:** specification draft; no implementation yet. The backend decision is made: a small custom library and CLI with its own local store, with adapters living in each consuming project (see [decisions](spec/decisions.md)). The design does not select an existing project's framework as its foundation.
+**Status:** specification draft, plus a working record-and-inspect core exercised on invented fixtures: records, a local SQLite store, artifact verification, the adapter contract with a conformance suite and a reference adapter, and a CLI with `import`, `list`, `show`, `restrict`, and `unrestrict`. No adapter for a real project exists yet; `compare`, `rescore`, `run`, and export are not implemented. The backend decision is made: a small custom library and CLI with its own local store, with adapters living in each consuming project (see [decisions](spec/decisions.md)). The design does not select an existing project's framework as its foundation.
 
 Start with the [draft specification](spec/README.md).
+
+## Try it
+
+Needs [Bun](https://bun.sh).
+
+```sh
+bun install
+bun run check                          # type check, lint, format, dependency boundary, tests
+bun apps/cli/src/bin.ts --help
+```
+
+The [user documentation](docs/README.md) covers the project configuration, the commands, where evidence is stored, access restriction, and how an adapter is written and checked.
+
+## Layout
+
+- `apps/cli`: the `assay` command (argument parsing, wiring, output; no domain logic).
+- `libs/`: records, store, artifacts, adapter contract, inspect (the read side), and testing (conformance suite, reference adapter, synthetic fixtures). Apps import libs; libs never import apps.
+- `spec/`: the draft specification.

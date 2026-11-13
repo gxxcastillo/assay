@@ -1,0 +1,231 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { compareEvidence, identityKey, recordId } from "@assay/records";
+import { ArtifactLocatorError, referenceFile, verifyArtifact, verifyAtAny } from "../src/index";
+import type { ArtifactSpec } from "../src/index";
+
+const directories: string[] = [];
+afterEach(() => {
+  for (const directory of directories.splice(0)) {
+    try {
+      chmodSync(join(directory, "locked"), 0o700);
+    } catch {
+      // not made in this test
+    }
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+function workspace(): string {
+  const directory = mkdtempSync(join(tmpdir(), "assay-artifacts-"));
+  directories.push(directory);
+  return directory;
+}
+
+const spec = (root: string, locator: string, rest: Partial<ArtifactSpec> = {}): ArtifactSpec => ({
+  project: "demo",
+  scope: "run-1",
+  name: "s1/response.json",
+  root,
+  locator,
+  ...rest,
+});
+
+// Permission checks need an unprivileged user on a platform where mode bits are enforced.
+const canRestrictAccess = process.platform !== "win32" && process.getuid?.() !== 0;
+const whenPermissionsApply = canRestrictAccess ? test : test.skip;
+
+describe("referencing a file", () => {
+  test("records locator, size, and the SHA-256 digest of the bytes", async () => {
+    const root = workspace();
+    writeFileSync(join(root, "response.json"), "hello");
+    const record = await referenceFile(spec(root, "response.json", { mediaType: "application/json" }));
+    expect(record).toMatchObject({
+      kind: "artifact",
+      custody: "referenced",
+      locator: "response.json",
+      size: 5,
+      mediaType: "application/json",
+      contentDigest: "sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+    });
+  });
+
+  test("refuses a locator outside the root", async () => {
+    const root = workspace();
+    await expect(referenceFile(spec(root, "../elsewhere.json"))).rejects.toBeInstanceOf(ArtifactLocatorError);
+    await expect(referenceFile(spec(root, "/etc/hosts"))).rejects.toBeInstanceOf(ArtifactLocatorError);
+  });
+
+  test("reports a file that cannot be found", async () => {
+    await expect(referenceFile(spec(workspace(), "nothing.json"))).rejects.toThrow(/no file at the locator/);
+  });
+});
+
+describe("verification on use", () => {
+  async function recorded(custody: "referenced" | "captured" = "referenced") {
+    const root = workspace();
+    const file = join(root, "response.json");
+    writeFileSync(file, "the original bytes");
+    const record = await referenceFile(spec(root, "response.json", { custody }));
+    return { root, file, record };
+  }
+
+  test("reports unchanged bytes as referenced or captured, by who holds them", async () => {
+    const referenced = await recorded("referenced");
+    expect((await verifyArtifact(referenced.record, { root: referenced.root })).availability).toBe(
+      "referenced",
+    );
+    const captured = await recorded("captured");
+    expect((await verifyArtifact(captured.record, { root: captured.root })).availability).toBe("captured");
+  });
+
+  test("reports changed bytes, for a flipped byte and for a different size", async () => {
+    const { root, file, record } = await recorded();
+    writeFileSync(file, "the original bytez");
+    const sameSize = await verifyArtifact(record, { root });
+    expect(sameSize.availability).toBe("changed");
+
+    writeFileSync(file, "shorter");
+    const resized = await verifyArtifact(record, { root });
+    expect(resized.availability).toBe("changed");
+    if (resized.availability !== "changed") throw new Error("expected a change");
+    expect(resized.reason).toMatch(/size is 7 bytes, recorded 18/);
+
+    // The changed bytes are new evidence at the same key; the original record is untouched.
+    expect(identityKey(resized.observed)).toBe(identityKey(record));
+    expect(compareEvidence(record, resized.observed)).toBe("conflict");
+    expect(recordId(resized.observed)).not.toBe(recordId(record));
+    expect(resized.observed.size).toBe(7);
+    expect(resized.observed.locator).toBe(record.locator);
+    expect(resized.record).toBe(record);
+  });
+
+  test("the verification result is not a field of the record, and a later restore is seen", async () => {
+    const { root, file, record } = await recorded();
+    const before = JSON.stringify(record);
+    writeFileSync(file, "different");
+    expect((await verifyArtifact(record, { root })).availability).toBe("changed");
+    expect(JSON.stringify(record)).toBe(before);
+    expect(Object.keys(record)).not.toContain("availability");
+
+    writeFileSync(file, "the original bytes");
+    expect((await verifyArtifact(record, { root })).availability).toBe("referenced");
+  });
+
+  test("reports a file that is gone, or whose directory is gone, as missing", async () => {
+    const { root, file, record } = await recorded();
+    rmSync(file);
+    expect((await verifyArtifact(record, { root })).availability).toBe("missing");
+
+    const moved = { ...record, locator: "gone/response.json" };
+    expect((await verifyArtifact(moved, { root })).availability).toBe("missing");
+  });
+
+  whenPermissionsApply("reports an unreadable file as unverifiable, not missing", async () => {
+    const { root, file, record } = await recorded();
+    chmodSync(file, 0o000);
+    const result = await verifyArtifact(record, { root });
+    expect(result.availability).toBe("unverifiable");
+    if (result.availability !== "unverifiable") throw new Error("expected unverifiable");
+    expect(result.reason).toBe("permission denied");
+  });
+
+  whenPermissionsApply("reports a file in an unreadable directory as unverifiable", async () => {
+    const root = workspace();
+    mkdirSync(join(root, "locked"));
+    writeFileSync(join(root, "locked", "response.json"), "bytes");
+    const record = await referenceFile(spec(root, "locked/response.json"));
+    chmodSync(join(root, "locked"), 0o000);
+    expect((await verifyArtifact(record, { root })).availability).toBe("unverifiable");
+  });
+
+  test("reports a directory in place of the file as unverifiable", async () => {
+    const { root, file, record } = await recorded();
+    rmSync(file);
+    mkdirSync(file);
+    expect((await verifyArtifact(record, { root })).availability).toBe("unverifiable");
+  });
+
+  test("refuses to look outside the root, even for a record that says to", async () => {
+    const { root, record } = await recorded();
+    const outside = workspace();
+    writeFileSync(join(outside, "secret.txt"), "not yours");
+    const result = await verifyArtifact(
+      { ...record, locator: `../${outside.split("/").pop()}/secret.txt` },
+      { root },
+    );
+    expect(result.availability).toBe("unverifiable");
+    expect(
+      (await verifyArtifact({ ...record, locator: join(outside, "secret.txt") }, { root })).availability,
+    ).toBe("unverifiable");
+  });
+
+  test("does not follow a link out of the root, even to bytes that match the record", async () => {
+    const { root, record } = await recorded();
+    const outside = workspace();
+    writeFileSync(join(outside, "same.json"), "the original bytes");
+    mkdirSync(join(outside, "dir"));
+    writeFileSync(join(outside, "dir", "same.json"), "the original bytes");
+    symlinkSync(join(outside, "same.json"), join(root, "file-link.json"));
+    symlinkSync(join(outside, "dir"), join(root, "dir-link"));
+    symlinkSync(join(outside, "gone.json"), join(root, "dangling-link.json"));
+    for (const locator of ["file-link.json", "dir-link/same.json", "dir-link/absent.json"]) {
+      const result = await verifyArtifact({ ...record, locator }, { root });
+      expect(result.availability).toBe("unverifiable");
+      expect("reason" in result && result.reason).toContain("outside");
+    }
+    expect((await verifyArtifact({ ...record, locator: "dangling-link.json" }, { root })).availability).toBe(
+      "missing",
+    );
+    await expect(referenceFile(spec(root, "file-link.json"))).rejects.toBeInstanceOf(ArtifactLocatorError);
+  });
+
+  test("follows a link that stays inside the root", async () => {
+    const { root, record } = await recorded();
+    symlinkSync(join(root, "response.json"), join(root, "alias.json"));
+    const result = await verifyArtifact({ ...record, locator: "alias.json" }, { root });
+    expect(result.availability).toBe("referenced");
+  });
+
+  test("finds the same content at another location under the root", async () => {
+    const { root, record } = await recorded();
+    mkdirSync(join(root, "copy"));
+    writeFileSync(join(root, "copy", "response.json"), "the original bytes");
+    const copy = { ...record, locator: "copy/response.json" };
+    expect((await verifyArtifact(copy, { root })).availability).toBe("referenced");
+    expect(recordId(copy)).toBe(recordId(record));
+  });
+});
+
+describe("verifying against every place a run was read from", () => {
+  async function recorded(root: string): Promise<Awaited<ReturnType<typeof referenceFile>>> {
+    writeFileSync(join(root, "response.json"), "hello");
+    return referenceFile(spec(root, "response.json"));
+  }
+
+  test("is satisfied by any place that still holds the recorded bytes", async () => {
+    const first = workspace();
+    const second = workspace();
+    const record = await recorded(first);
+    writeFileSync(join(second, "response.json"), "hello");
+    rmSync(join(first, "response.json"));
+    expect((await verifyAtAny(record, [first, second])).availability).toBe("referenced");
+  });
+
+  test("reports changed in preference to missing, and missing only when nothing is anywhere", async () => {
+    const first = workspace();
+    const second = workspace();
+    const record = await recorded(first);
+    rmSync(join(first, "response.json"));
+    expect((await verifyAtAny(record, [first, second])).availability).toBe("missing");
+    writeFileSync(join(second, "response.json"), "edited");
+    expect((await verifyAtAny(record, [first, second])).availability).toBe("changed");
+  });
+
+  test("is unverifiable when no place is known, because nothing was checked", async () => {
+    const record = await recorded(workspace());
+    expect((await verifyAtAny(record, [])).availability).toBe("unverifiable");
+  });
+});

@@ -1,0 +1,24 @@
+{
+  "name": "assay",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "libs/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "biome lint --error-on-warnings .",
+    "format:check": "prettier --check .",
+    "format": "prettier --write .",
+    "boundary": "bun tools/boundary/main.ts",
+    "test": "bun test apps libs tools",
+    "check": "bun run typecheck && bun run lint && bun run format:check && bun run boundary && bun run test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.7",
+    "@types/bun": "^1.4.4",
+    "prettier": "^3.10.1",
+    "typescript": "^7.0.2"
+  }
+}

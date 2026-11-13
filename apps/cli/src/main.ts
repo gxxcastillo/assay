@@ -1,0 +1,163 @@
+import { parseArgs } from "node:util";
+import { importCommand, listCommand, restrictCommand, showCommand, unrestrictCommand } from "./commands";
+import type { Options } from "./commands";
+import { CliError, EXIT } from "./errors";
+import { toCliError } from "./failures";
+import type { Io } from "./io";
+
+export type { Io } from "./io";
+export { EXIT } from "./errors";
+
+const USAGE = `assay: record and inspect evaluation evidence
+
+usage:
+  assay import <source-name-or-path>   read a source through the project's adapter and store it
+  assay list                           sources, runs, and assessments in the project
+  assay show <run-or-assessment>       one run (or assessment) in full
+  assay restrict --reason <text>       refuse to show the project's evidence
+  assay unrestrict                     lift the restriction
+
+options:
+  --config <path>   project configuration (default: $ASSAY_CONFIG, else assay.config.json in the
+                    current directory or the nearest parent)
+  --store <path>    store file (default: $ASSAY_STORE, else the private per-user location)
+  --json            machine-readable output
+  --arm <id>        show: only this arm of a run
+  --artifacts       show: list every artifact, not only the ones that are not available
+  --members         show: list the members of each assessment
+  --trials          show: list every trial with its identity
+  --help            this text
+
+Nothing here contacts a network service or spends money.
+`;
+
+const COMMON = ["config", "store", "json", "help"] as const;
+const ALLOWED: Readonly<Record<string, readonly string[]>> = {
+  import: COMMON,
+  list: COMMON,
+  show: [...COMMON, "arm", "artifacts", "members", "trials"],
+  restrict: [...COMMON, "reason"],
+  unrestrict: COMMON,
+};
+const ARGUMENTS: Readonly<Record<string, { min: number; max: number; usage: string }>> = {
+  import: { min: 1, max: 1, usage: "assay import <source-name-or-path>" },
+  list: { min: 0, max: 0, usage: "assay list" },
+  show: { min: 1, max: 1, usage: "assay show <run-or-assessment>" },
+  restrict: { min: 0, max: 0, usage: "assay restrict --reason <text>" },
+  unrestrict: { min: 0, max: 0, usage: "assay unrestrict" },
+};
+
+/**
+ * Runs one command line and returns the exit code. Output goes through `io`, so a test can capture
+ * it and a real process can print it. Exit codes are listed in `EXIT`.
+ */
+export async function main(argv: readonly string[], io: Io): Promise<number> {
+  const json = argv.includes("--json");
+  try {
+    return await run(argv, io);
+  } catch (raw) {
+    const error = toCliError(raw);
+    if (json) {
+      io.stderr(
+        `${JSON.stringify({ error: { code: error.code, message: error.message, hint: error.hint ?? null } })}\n`,
+      );
+    } else {
+      io.stderr(`assay: ${error.message}\n${error.hint === undefined ? "" : `  ${error.hint}\n`}`);
+    }
+    return error.code;
+  }
+}
+
+async function run(argv: readonly string[], io: Io): Promise<number> {
+  const [command, ...rest] = argv;
+  if (command === undefined || command === "help" || command === "--help" || command === "-h") {
+    if (command === undefined) {
+      io.stderr(USAGE);
+      return EXIT.usage;
+    }
+    io.stdout(USAGE);
+    return 0;
+  }
+  const allowed = ALLOWED[command];
+  const shape = ARGUMENTS[command];
+  if (allowed === undefined || shape === undefined) {
+    throw new CliError(
+      EXIT.usage,
+      `unknown command ${JSON.stringify(command)}`,
+      "run `assay --help` for the commands",
+    );
+  }
+
+  let parsed: ReturnType<typeof parse>;
+  try {
+    parsed = parse(rest);
+  } catch (error) {
+    throw new CliError(
+      EXIT.usage,
+      error instanceof Error ? error.message : String(error),
+      `usage: ${shape.usage}`,
+    );
+  }
+  const { values, positionals } = parsed;
+  if (values.help === true) {
+    io.stdout(USAGE);
+    return 0;
+  }
+  for (const given of Object.keys(values)) {
+    if (!allowed.includes(given)) {
+      throw new CliError(EXIT.usage, `${command} does not take --${given}`, `usage: ${shape.usage}`);
+    }
+  }
+  if (positionals.length < shape.min || positionals.length > shape.max) {
+    throw new CliError(
+      EXIT.usage,
+      positionals.length < shape.min
+        ? `${command} needs an argument`
+        : `${command} takes no more than ${shape.max} argument(s)`,
+      `usage: ${shape.usage}`,
+    );
+  }
+
+  const options: Options = {
+    config: values.config,
+    store: values.store,
+    json: values.json === true,
+    arm: values.arm,
+    artifacts: values.artifacts === true,
+    members: values.members === true,
+    trials: values.trials === true,
+    reason: values.reason,
+  };
+  const first = positionals[0] as string;
+  switch (command) {
+    case "import":
+      return importCommand(io, options, first);
+    case "list":
+      return listCommand(io, options);
+    case "show":
+      return showCommand(io, options, first);
+    case "restrict":
+      return restrictCommand(io, options);
+    default:
+      return unrestrictCommand(io, options);
+  }
+}
+
+function parse(args: readonly string[]) {
+  return parseArgs({
+    args: [...args],
+    allowPositionals: true,
+    strict: true,
+    options: {
+      config: { type: "string" },
+      store: { type: "string" },
+      json: { type: "boolean" },
+      arm: { type: "string" },
+      artifacts: { type: "boolean" },
+      members: { type: "boolean" },
+      trials: { type: "boolean" },
+      reason: { type: "string" },
+      help: { type: "boolean", short: "h" },
+    },
+  });
+}

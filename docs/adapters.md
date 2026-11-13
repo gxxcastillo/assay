@@ -58,4 +58,18 @@ registerConformance(adapter, {
 });
 ```
 
-then `bun test`. How a consuming repository depends on `@assay/adapter-contract` and `@assay/testing` (a local link to this checkout versus publishing) is not settled yet and nothing is published. Inside this repository's workspace they resolve as any workspace package does.
+then `bun test`.
+
+### Depending on the packages from another repository
+
+Declare ordinary semver dependencies in the consuming repository's `package.json`: `@assay/adapter-contract` and `@assay/records` in `dependencies`, `@assay/testing` in `devDependencies`, each as `^0.1.0`. Nothing is published, so resolve them locally with `bun link`:
+
+```sh
+# once, in this repository (after `bun install`)
+for lib in records store artifacts adapter-contract testing; do (cd libs/$lib && bun link); done
+
+# in the consuming repository
+bun link @assay/adapter-contract @assay/records @assay/testing
+```
+
+The consumer's `package.json` keeps its `^0.1.0` ranges; the links exist only in its `node_modules`, so moving to a registry later changes no code. The linked packages ship TypeScript source, so the consumer's `tsc` checks them under its own settings. Do not run a plain `bun install` for these packages in a consumer before linking: the names would be looked up on the public npm registry.

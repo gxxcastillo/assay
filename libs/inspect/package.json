@@ -1,17 +1,17 @@
 {
   "name": "@assay/inspect",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@assay/artifacts": "workspace:*",
-    "@assay/records": "workspace:*",
-    "@assay/store": "workspace:*"
+    "@assay/artifacts": "^0.1.0",
+    "@assay/records": "^0.1.0",
+    "@assay/store": "^0.1.0"
   },
   "devDependencies": {
-    "@assay/testing": "workspace:*"
+    "@assay/testing": "^0.1.0"
   }
 }

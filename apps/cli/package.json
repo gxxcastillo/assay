@@ -1,6 +1,6 @@
 {
   "name": "@assay/cli",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "bin": {
@@ -10,12 +10,12 @@
     ".": "./src/main.ts"
   },
   "dependencies": {
-    "@assay/adapter-contract": "workspace:*",
-    "@assay/inspect": "workspace:*",
-    "@assay/records": "workspace:*",
-    "@assay/store": "workspace:*"
+    "@assay/adapter-contract": "^0.1.0",
+    "@assay/inspect": "^0.1.0",
+    "@assay/records": "^0.1.0",
+    "@assay/store": "^0.1.0"
   },
   "devDependencies": {
-    "@assay/testing": "workspace:*"
+    "@assay/testing": "^0.1.0"
   }
 }

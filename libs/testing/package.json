@@ -1,6 +1,6 @@
 {
   "name": "@assay/testing",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -9,9 +9,9 @@
     "./workspace": "./src/workspace.ts"
   },
   "dependencies": {
-    "@assay/adapter-contract": "workspace:*",
-    "@assay/artifacts": "workspace:*",
-    "@assay/records": "workspace:*",
-    "@assay/store": "workspace:*"
+    "@assay/adapter-contract": "^0.1.0",
+    "@assay/artifacts": "^0.1.0",
+    "@assay/records": "^0.1.0",
+    "@assay/store": "^0.1.0"
   }
 }

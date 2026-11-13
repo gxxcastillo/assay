@@ -1,0 +1,17 @@
+{
+  "name": "@assay/compare",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@assay/inspect": "workspace:*",
+    "@assay/records": "workspace:*",
+    "@assay/store": "workspace:*"
+  },
+  "devDependencies": {
+    "@assay/testing": "workspace:*"
+  }
+}

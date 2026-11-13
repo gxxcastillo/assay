@@ -19,6 +19,7 @@
       },
       "dependencies": {
         "@assay/adapter-contract": "workspace:*",
+        "@assay/compare": "workspace:*",
         "@assay/inspect": "workspace:*",
         "@assay/records": "workspace:*",
         "@assay/store": "workspace:*",
@@ -39,6 +40,18 @@
       "version": "0.1.0",
       "dependencies": {
         "@assay/records": "workspace:*",
+      },
+    },
+    "libs/compare": {
+      "name": "@assay/compare",
+      "version": "0.1.0",
+      "dependencies": {
+        "@assay/inspect": "workspace:*",
+        "@assay/records": "workspace:*",
+        "@assay/store": "workspace:*",
+      },
+      "devDependencies": {
+        "@assay/testing": "workspace:*",
       },
     },
     "libs/inspect": {
@@ -81,6 +94,8 @@
     "@assay/artifacts": ["@assay/artifacts@workspace:libs/artifacts"],
 
     "@assay/cli": ["@assay/cli@workspace:apps/cli"],
+
+    "@assay/compare": ["@assay/compare@workspace:libs/compare"],
 
     "@assay/inspect": ["@assay/inspect@workspace:libs/inspect"],
 

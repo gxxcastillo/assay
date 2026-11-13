@@ -64,7 +64,11 @@ export interface FrameworkRunOptions {
   };
   /** Seeds the generated trial, call, and evaluation ids. Default: the run id. */
   readonly idSeed?: string;
-  /** Scenarios whose digest differs from the default, as a later edit of the scenario would. */
+  /**
+   * Scenarios whose digest differs from the default, as a later edit of the scenario would. A digest
+   * that covers input and expectation changes with either, so the expectation hash of their evaluations
+   * differs too.
+   */
   readonly changedScenarios?: readonly string[];
   /** The run never finished: `endedAt` is null. */
   readonly unfinished?: boolean;
@@ -292,7 +296,9 @@ export function writeFrameworkRun(root: string, options: FrameworkRunOptions): B
       id,
       trialId: p.id,
       evaluator: { id: "gates", revision: 3 },
-      expectationHash: digestOf("expectations:v1"),
+      expectationHash: digestOf(
+        `expectations:v1${options.changedScenarios?.includes(p.key.scenarioId) === true ? ":changed" : ""}`,
+      ),
       createdAt,
       criteria: [...gates, ...rubric],
       metrics: {

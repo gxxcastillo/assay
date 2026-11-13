@@ -1,5 +1,12 @@
 import { parseArgs } from "node:util";
-import { importCommand, listCommand, restrictCommand, showCommand, unrestrictCommand } from "./commands";
+import {
+  compareCommand,
+  importCommand,
+  listCommand,
+  restrictCommand,
+  showCommand,
+  unrestrictCommand,
+} from "./commands";
 import type { Options } from "./commands";
 import { CliError, EXIT } from "./errors";
 import { toCliError } from "./failures";
@@ -14,6 +21,8 @@ usage:
   assay import <source-name-or-path>   read a source through the project's adapter and store it
   assay list                           sources, runs, and assessments in the project
   assay show <run-or-assessment>       one run (or assessment) in full
+  assay compare --baseline <assessment> --candidate <assessment>
+                                       compare two assessments, with flags and no labels
   assay restrict --reason <text>       refuse to show the project's evidence
   assay unrestrict                     lift the restriction
 
@@ -26,6 +35,11 @@ options:
   --artifacts       show: list every artifact, not only the ones that are not available
   --members         show: list the members of each assessment
   --trials          show: list every trial with its identity
+  --baseline <id>   compare: the baseline assessment (a record id or a unique prefix)
+  --candidate <id>  compare: the candidate assessment
+  --select <id>     compare: read this stored version of a run or an observation instead of the
+                    first-stored one (repeatable)
+  --cases <n|all>   compare: how many changed cases to list in text (default 20)
   --help            this text
 
 Nothing here contacts a network service or spends money.
@@ -36,6 +50,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   import: COMMON,
   list: COMMON,
   show: [...COMMON, "arm", "artifacts", "members", "trials"],
+  compare: [...COMMON, "baseline", "candidate", "select", "cases"],
   restrict: [...COMMON, "reason"],
   unrestrict: COMMON,
 };
@@ -43,6 +58,12 @@ const ARGUMENTS: Readonly<Record<string, { min: number; max: number; usage: stri
   import: { min: 1, max: 1, usage: "assay import <source-name-or-path>" },
   list: { min: 0, max: 0, usage: "assay list" },
   show: { min: 1, max: 1, usage: "assay show <run-or-assessment>" },
+  compare: {
+    min: 0,
+    max: 0,
+    usage:
+      "assay compare --baseline <assessment-id> --candidate <assessment-id> [--select <record-id>]... [--cases <n|all>]",
+  },
   restrict: { min: 0, max: 0, usage: "assay restrict --reason <text>" },
   unrestrict: { min: 0, max: 0, usage: "assay unrestrict" },
 };
@@ -127,6 +148,10 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
     members: values.members === true,
     trials: values.trials === true,
     reason: values.reason,
+    baseline: values.baseline,
+    candidate: values.candidate,
+    select: values.select ?? [],
+    cases: values.cases,
   };
   const first = positionals[0] as string;
   switch (command) {
@@ -136,6 +161,8 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
       return listCommand(io, options);
     case "show":
       return showCommand(io, options, first);
+    case "compare":
+      return compareCommand(io, options);
     case "restrict":
       return restrictCommand(io, options);
     default:
@@ -157,6 +184,10 @@ function parse(args: readonly string[]) {
       members: { type: "boolean" },
       trials: { type: "boolean" },
       reason: { type: "string" },
+      baseline: { type: "string" },
+      candidate: { type: "string" },
+      select: { type: "string", multiple: true },
+      cases: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });

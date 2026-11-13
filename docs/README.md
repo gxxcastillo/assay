@@ -1,11 +1,11 @@
 # Assay user documentation
 
-Assay records evaluation evidence from existing projects and lets you inspect it: which run, which configuration, which code state, what it cost, what failed, what was assessed and by whom. What runs today is the record-and-inspect core: `import`, `list`, `show`, `restrict`, `unrestrict`. Comparing, reassessing, and running through Assay are not implemented (see the [specification](../spec/README.md) for the intended design).
+Assay records evaluation evidence from existing projects and lets you inspect it: which run, which configuration, which code state, what it cost, what failed, what was assessed and by whom. What runs today is the record-and-inspect core and comparison: `import`, `list`, `show`, `compare`, `restrict`, `unrestrict`. Reassessing and running through Assay are not implemented (see the [specification](../spec/README.md) for the intended design).
 
 Everything here has been exercised on invented fixtures only. No adapter for a real project exists yet; adapters live in the project they read, not in this repository.
 
 - [Configuration](configuration.md): the project file that names the adapter and the sources.
-- [Commands](commands.md): what each command prints and when it fails.
+- [Commands](commands.md): what each command prints, how to read a comparison, and when each fails.
 - [Store](store.md): where evidence is kept, access restriction, and the guarantees around imports.
 - [Adapters and the conformance suite](adapters.md): what a project writes, and the check every adapter must pass.
 
@@ -30,6 +30,9 @@ assay import runs/2030-03-01-alpha     # a configured source name, or a path
 assay list
 assay show 2030-03-01-alpha --arm A1-terse
 assay show 2030-03-01-alpha --json
+assay compare --baseline assessment:sha256:<id> --candidate assessment:sha256:<id>
 ```
+
+`compare` takes two assessment ids as printed by `list`. It reports what can be said about the pair, flags what limits it, and labels nothing as an improvement or a regression: a project's comparison policy is a library input and the command line has no way to supply one. See [commands](commands.md#assay-compare---baseline-assessment---candidate-assessment).
 
 Nothing Assay does contacts a network service or spends money. Importing reads files and writes the local store.

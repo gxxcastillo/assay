@@ -155,3 +155,39 @@ export const syntheticCases = {
   interruptedPaidCallRun,
   unknownCostRun,
 } as const;
+
+/**
+ * Two live runs shaped like a corrected scorer, each over 25 scenarios and two repetitions, sharing the
+ * arm `A0-current`.
+ *
+ * - `before` was scored at commit `6fddcb9` and never reviewed: every `A0-current` trial is pending.
+ * - `after` was scored at commit `127e772` (the corrected scorer; the evaluator id and revision are the
+ *   same) and reviewed in one round that amended all 50 `A0-current` trials. Five scenarios (`sc-03` to
+ *   `sc-07`) have a changed digest, and so a changed expectation hash. Scenario `sc-10` gained a passed
+ *   gate in its first repetition, and `sc-11` lost passed gates in both.
+ */
+export function scorerCorrectionRuns(root: string): { before: BuiltRun; after: BuiltRun } {
+  const before = writeFrameworkRun(root, {
+    runId: "scorer-2030-04-01",
+    arms: ["A0-current", "A1-terse"],
+    scenarios: 25,
+    repetitions: 2,
+    git: { commit: "6fddcb9", dirty: false, changedPaths: [] },
+  });
+  const after = writeFrameworkRun(root, {
+    runId: "scorer-2030-04-02",
+    arms: ["A0-current", "A2-verbose"],
+    scenarios: 25,
+    repetitions: 2,
+    git: { commit: "127e772", dirty: false, changedPaths: [] },
+    changedScenarios: ["sc-03", "sc-04", "sc-05", "sc-06", "sc-07"],
+    reviews: [(key) => key.armId === "A0-current"],
+    plan: (key, _index, base) => {
+      if (key.armId !== "A0-current" || base.evaluation === undefined) return {};
+      if (key.scenarioId === "sc-10") return { evaluation: { ...base.evaluation, passed: 4 } };
+      if (key.scenarioId === "sc-11") return { evaluation: { ...base.evaluation, passed: 2 } };
+      return {};
+    },
+  });
+  return { before, after };
+}

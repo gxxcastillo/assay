@@ -1,5 +1,6 @@
 import { defineAdapter } from "@assay/adapter-contract";
 import type { Adapter, ImportRequest } from "@assay/adapter-contract";
+import type { AnyRecord } from "@assay/records";
 import type { ImportReport, Store } from "@assay/store";
 
 /**
@@ -10,7 +11,11 @@ import type { ImportReport, Store } from "@assay/store";
 export async function importFromAdapter(
   store: Store,
   adapter: Adapter,
-  request: Pick<ImportRequest, "location"> & { readonly importedAt?: string },
+  request: Pick<ImportRequest, "location"> & {
+    readonly importedAt?: string;
+    /** Rewrites the records the adapter yielded before they are stored, for a fixture the adapter cannot express. */
+    readonly transform?: (records: readonly AnyRecord[]) => readonly unknown[];
+  },
 ): Promise<ImportReport & { readonly sourceVersion: string }> {
   defineAdapter(adapter);
   const output = await adapter.import({
@@ -18,5 +23,10 @@ export async function importFromAdapter(
     location: request.location,
     importedAt: request.importedAt ?? new Date().toISOString(),
   });
-  return { ...store.importRecords(output.records), sourceVersion: output.sourceVersion };
+  return {
+    ...store.importRecords(
+      request.transform === undefined ? output.records : request.transform(output.records),
+    ),
+    sourceVersion: output.sourceVersion,
+  };
 }

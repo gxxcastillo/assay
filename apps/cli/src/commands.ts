@@ -1,3 +1,4 @@
+import { SelectionNotReadError, compare } from "@assay/compare";
 import {
   emptyListing,
   inspectAssessment,
@@ -6,9 +7,11 @@ import {
   resolveSubject,
   summarizeImport,
 } from "@assay/inspect";
+import type { RecordId } from "@assay/records";
 import { openExistingStore, openStore } from "@assay/store";
-import type { Store } from "@assay/store";
+import type { Selection, Store } from "@assay/store";
 import { CliError, EXIT } from "./errors";
+import { DEFAULT_CASES, formatComparison } from "./format-compare";
 import { formatAssessment, formatImport, formatListing, formatRun } from "./format";
 import type { Io } from "./io";
 import { loadAdapter, loadProject, sourceLocation, storePathFor } from "./project";
@@ -26,6 +29,10 @@ export interface Options {
   readonly members: boolean;
   readonly trials: boolean;
   readonly reason: string | undefined;
+  readonly baseline: string | undefined;
+  readonly candidate: string | undefined;
+  readonly select: readonly string[];
+  readonly cases: string | undefined;
 }
 
 const printJson = (io: Io, value: unknown): void => io.stdout(`${JSON.stringify(value, null, 2)}\n`);
@@ -138,6 +145,106 @@ export async function showCommand(io: Io, options: Options, what: string): Promi
       io.stdout(
         formatRun(report, { artifacts: options.artifacts, members: options.members, trials: options.trials }),
       );
+    return 0;
+  } finally {
+    store.close();
+  }
+}
+
+/** `--cases`: a count of changed cases to list, or `all`. */
+function caseLimit(text: string | undefined): number | null {
+  if (text === undefined) return DEFAULT_CASES;
+  if (text === "all") return null;
+  if (!/^[0-9]+$/.test(text)) {
+    throw new CliError(EXIT.usage, `--cases takes a number or "all", not ${JSON.stringify(text)}`);
+  }
+  return Number(text);
+}
+
+/** Resolves what `--baseline` or `--candidate` names to one stored assessment version. */
+function assessmentArgument(store: Store, flag: string, text: string): RecordId<"assessment"> {
+  const subject = resolveSubject(store, text);
+  if (subject.kind !== "assessment") {
+    throw new CliError(
+      EXIT.notFound,
+      `--${flag} ${JSON.stringify(text)} names a run, not an assessment`,
+      "name an assessment by its record id as printed by `assay list`",
+    );
+  }
+  return subject.id;
+}
+
+/** The refusal for a selection the comparison does not read: the same words whatever the record. */
+function unreadSelection(identities: readonly string[]): CliError {
+  return new CliError(
+    EXIT.usage,
+    `--select names a record this comparison does not read (${identities.join(", ")})`,
+    "select a stored version of a run or an observation of the two assessments being compared",
+  );
+}
+
+/**
+ * Turns `--select <record-id>` values (exact ids of stored versions of a run or an observation) into
+ * the store's selection. An evaluation is always read at the version its assessment names, so it is
+ * refused like any other record the comparison does not read.
+ */
+function selectionArguments(store: Store, ids: readonly string[]): Selection | undefined {
+  if (ids.length === 0) return undefined;
+  const selection: Record<string, RecordId> = {};
+  for (const id of ids) {
+    const found = store.getVersion(id as RecordId);
+    if (found === undefined) {
+      throw new CliError(EXIT.notFound, `--select ${JSON.stringify(id)} is not a stored record version`);
+    }
+    if (found.record.kind === "evaluation") throw unreadSelection([found.identity]);
+    if (found.record.kind !== "run" && found.record.kind !== "observation") {
+      throw new CliError(
+        EXIT.usage,
+        `--select ${JSON.stringify(id)} is ${found.record.kind === "assessment" ? "an assessment" : `a ${found.record.kind}`} record; select a stored version of a run or an observation (assessments are named by --baseline and --candidate)`,
+      );
+    }
+    const earlier = selection[found.identity];
+    if (earlier !== undefined && earlier !== id) {
+      throw new CliError(EXIT.usage, `--select names two versions of ${found.identity}`);
+    }
+    selection[found.identity] = id as RecordId;
+  }
+  return selection;
+}
+
+export async function compareCommand(io: Io, options: Options): Promise<number> {
+  if (options.baseline === undefined || options.candidate === undefined) {
+    throw new CliError(
+      EXIT.usage,
+      "compare needs both sides: --baseline <assessment-id> --candidate <assessment-id>",
+      "assessment ids are printed by `assay list`",
+    );
+  }
+  const limit = caseLimit(options.cases);
+  const ctx = context(io, options);
+  const store = openExisting(ctx);
+  if (store === undefined) {
+    throw new CliError(
+      EXIT.notFound,
+      `nothing to compare: project ${ctx.project.config.project} has no store at ${ctx.storePath}`,
+      "import a source first with `assay import`",
+    );
+  }
+  try {
+    store.requireAccess("inspect");
+    const baseline = assessmentArgument(store, "baseline", options.baseline);
+    const candidate = assessmentArgument(store, "candidate", options.candidate);
+    const select = selectionArguments(store, options.select);
+    // No policy: a policy is a library input, and the CLI has no loader for one.
+    let report: ReturnType<typeof compare>;
+    try {
+      report = compare(store, baseline, candidate, select === undefined ? {} : { select });
+    } catch (error) {
+      if (error instanceof SelectionNotReadError) throw unreadSelection(error.identities);
+      throw error;
+    }
+    if (options.json) printJson(io, report);
+    else io.stdout(formatComparison(report, { cases: limit }));
     return 0;
   } finally {
     store.close();

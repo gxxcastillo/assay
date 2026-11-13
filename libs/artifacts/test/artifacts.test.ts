@@ -1,5 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compareEvidence, identityKey, recordId } from "@assay/records";
@@ -227,5 +238,123 @@ describe("verifying against every place a run was read from", () => {
   test("is unverifiable when no place is known, because nothing was checked", async () => {
     const record = await recorded(workspace());
     expect((await verifyAtAny(record, [])).availability).toBe("unverifiable");
+  });
+});
+
+// The bytes are read in fixed-size chunks through one handle that is always closed. These cases are
+// the ones a chunked read can get wrong: a file that spans several chunks, one that ends exactly on a
+// chunk boundary, and one with no bytes; and the descriptor must not outlive the call.
+describe("reading the bytes", () => {
+  const CHUNK = 64 * 1024;
+
+  /** Deterministic bytes that differ from chunk to chunk, so a skipped or repeated chunk changes the digest. */
+  const bytesOf = (length: number): Buffer => {
+    const bytes = Buffer.alloc(length);
+    for (let i = 0; i < length; i += 1) bytes[i] = (i * 31 + (i >> 8) * 7 + (i >> 16)) & 0xff;
+    return bytes;
+  };
+  const digestOf = (bytes: Uint8Array): `sha256:${string}` =>
+    `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+
+  const lengths: [string, number][] = [
+    ["spans several chunks", 3 * CHUNK + 17],
+    ["is exactly one chunk", CHUNK],
+    ["is an exact multiple of the chunk", 2 * CHUNK],
+    ["is one byte past a chunk", CHUNK + 1],
+    ["is one byte short of a chunk", CHUNK - 1],
+    ["is empty", 0],
+  ];
+
+  for (const [name, length] of lengths) {
+    test(`records and verifies the digest and size of a file that ${name}`, async () => {
+      const root = workspace();
+      const bytes = bytesOf(length);
+      writeFileSync(join(root, "big.bin"), bytes);
+
+      const record = await referenceFile(spec(root, "big.bin"));
+      expect(record.size).toBe(length);
+      expect(record.contentDigest).toBe(digestOf(bytes));
+      expect((await verifyArtifact(record, { root })).availability).toBe("referenced");
+    });
+  }
+
+  test("sees a change in the last byte of a file longer than a chunk", async () => {
+    const root = workspace();
+    const bytes = bytesOf(2 * CHUNK + 5);
+    writeFileSync(join(root, "big.bin"), bytes);
+    const record = await referenceFile(spec(root, "big.bin"));
+
+    bytes[bytes.length - 1] = (bytes[bytes.length - 1] ?? 0) ^ 0xff;
+    writeFileSync(join(root, "big.bin"), bytes);
+    const result = await verifyArtifact(record, { root });
+    expect(result.availability).toBe("changed");
+    if (result.availability !== "changed") throw new Error("expected a change");
+    expect(result.observed.size).toBe(bytes.length);
+    expect(result.observed.contentDigest).toBe(digestOf(bytes));
+  });
+
+  test("keeps the availability of a path that is not a readable file", async () => {
+    const root = workspace();
+    writeFileSync(join(root, "a.bin"), bytesOf(CHUNK + 3));
+    const record = await referenceFile(spec(root, "a.bin"));
+    const gone = await verifyArtifact({ ...record, locator: "nothing.bin" }, { root });
+    expect(gone).toMatchObject({ availability: "missing", reason: "no file at the locator" });
+
+    mkdirSync(join(root, "dir.bin"));
+    const directory = await verifyArtifact({ ...record, locator: "dir.bin" }, { root });
+    expect(directory).toMatchObject({
+      availability: "unverifiable",
+      reason: "the locator is not a regular file",
+    });
+    await expect(referenceFile(spec(root, "dir.bin"))).rejects.toThrow(/not a regular file/);
+  });
+
+  whenPermissionsApply("keeps permission denied on a large file unverifiable", async () => {
+    const root = workspace();
+    writeFileSync(join(root, "big.bin"), bytesOf(2 * CHUNK));
+    const record = await referenceFile(spec(root, "big.bin"));
+    chmodSync(join(root, "big.bin"), 0o000);
+    expect(await verifyArtifact(record, { root })).toMatchObject({
+      availability: "unverifiable",
+      reason: "permission denied",
+    });
+  });
+
+  // Descriptors are counted through /dev/fd, which lists them on macOS and Linux. Where it does not,
+  // or where an open file does not show up in it, there is nothing to measure and the check is skipped.
+  const openDescriptors = (): number | undefined => {
+    try {
+      return readdirSync("/dev/fd").length;
+    } catch {
+      return undefined;
+    }
+  };
+  const descriptorsAreMeasurable = (() => {
+    const before = openDescriptors();
+    if (before === undefined) return false;
+    const fd = openSync(import.meta.path, "r");
+    const during = openDescriptors();
+    closeSync(fd);
+    return during === before + 1 && openDescriptors() === before;
+  })();
+  const whenMeasurable = descriptorsAreMeasurable ? test : test.skip;
+
+  whenMeasurable("leaves no descriptor open after many verifications, however they end", async () => {
+    const root = workspace();
+    writeFileSync(join(root, "big.bin"), bytesOf(CHUNK + 1));
+    mkdirSync(join(root, "dir.bin"));
+    const record = await referenceFile(spec(root, "big.bin"));
+    const changed = { ...record, size: record.size + 1 };
+    const directory = { ...record, locator: "dir.bin" };
+
+    const before = openDescriptors() ?? 0;
+    for (let i = 0; i < 100; i += 1) {
+      await verifyArtifact(record, { root });
+      await verifyArtifact(changed, { root });
+      await verifyArtifact(directory, { root });
+    }
+    const after = openDescriptors() ?? 0;
+    // One leaked descriptor per call would add 300; allow for incidental runtime descriptors.
+    expect(after - before).toBeLessThan(10);
   });
 });

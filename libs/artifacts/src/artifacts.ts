@@ -136,9 +136,13 @@ async function fingerprint(path: string): Promise<{ contentDigest: Digest; size:
         throw new Unreadable("unverifiable", "the locator is not a regular file");
       const hash = createHash("sha256");
       let size = 0;
-      for await (const chunk of handle.createReadStream({ autoClose: false })) {
-        hash.update(chunk);
-        size += (chunk as Uint8Array).length;
+      // Read in a loop rather than through `createReadStream`, which in Bun keeps one descriptor open per call.
+      const buffer = new Uint8Array(1 << 16);
+      for (;;) {
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+        if (bytesRead === 0) break;
+        hash.update(buffer.subarray(0, bytesRead));
+        size += bytesRead;
       }
       return { contentDigest: `sha256:${hash.digest("hex")}`, size };
     } finally {

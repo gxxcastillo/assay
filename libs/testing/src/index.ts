@@ -31,10 +31,28 @@ export {
   mockRun,
   multiArmLiveRun,
   reviewedRun,
+  scorerCorrectionRuns,
   syntheticCases,
   unknownCostRun,
   unsignedDirtyMockRun,
 } from "./fixtures/cases";
+export { directPopulation } from "./fixtures/direct";
+export type { DirectCase, DirectOptions, DirectPopulation, DirectTrial } from "./fixtures/direct";
+export {
+  DEFAULT_CONTEXT,
+  DEFAULT_METRICS,
+  lockedEvaluation,
+  summaryComparisonRow,
+} from "./fixtures/summaries";
+export type {
+  ComparisonContext,
+  ComparisonMetrics,
+  ComparisonRowOptions,
+  LockedEvaluation,
+  LockedEvaluationOptions,
+  LockedMetrics,
+  SummaryRow,
+} from "./fixtures/summaries";
 export { checkAdapter } from "./checks";
 export type { CheckName, CheckResult, ConformanceFixtures, ConformanceSource } from "./checks";
 export { importFromAdapter } from "./import-from-adapter";

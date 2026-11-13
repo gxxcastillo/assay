@@ -4,6 +4,7 @@ import {
   SourceFormatError,
   isUnsupportedSourceVersion,
 } from "@assay/adapter-contract";
+import { AssessmentNotFoundError } from "@assay/compare";
 import {
   AmbiguousSubjectError,
   RunNotFoundError,
@@ -78,6 +79,7 @@ export function toCliError(error: unknown): CliError {
     );
   }
   if (
+    error instanceof AssessmentNotFoundError ||
     error instanceof RunNotFoundError ||
     error instanceof SubjectNotFoundError ||
     error instanceof UnknownArmError

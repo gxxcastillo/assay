@@ -18,10 +18,10 @@ import type { RunStatus } from "@assay/store";
 // Plain text for people. Every function here turns a report into lines; none of them decides
 // anything. Absent facts are always written out as "missing (reason)" and never left blank.
 
-const lines = (...parts: (string | readonly string[] | undefined)[]): string =>
+export const lines = (...parts: (string | readonly string[] | undefined)[]): string =>
   `${parts.flatMap((p) => (p === undefined ? [] : typeof p === "string" ? [p] : [...p])).join("\n")}\n`;
 
-const indent = (text: string, by = 2): string => `${" ".repeat(by)}${text}`;
+export const indent = (text: string, by = 2): string => `${" ".repeat(by)}${text}`;
 
 /** The first 12 hex digits of a record id: enough to read, and `show` accepts any unique prefix. */
 export const shortId = (id: string): string => {
@@ -32,7 +32,7 @@ export const shortId = (id: string): string => {
     : `${id.slice(0, at + marker.length)}${id.slice(at + marker.length, at + marker.length + 12)}`;
 };
 
-const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 export function inline(value: unknown, max = 120): string {
   const text = JSON.stringify(value);
@@ -40,11 +40,11 @@ export function inline(value: unknown, max = 120): string {
 }
 
 /** A known value through `show`, or `missing (reason)`. */
-function know<T>(value: Known<T>, show: (v: T) => string): string {
+export function know<T>(value: Known<T>, show: (v: T) => string): string {
   return value.state === "known" ? show(value.value) : `missing (${value.reason})`;
 }
 
-const number = (n: number): string => (Number.isInteger(n) ? String(n) : n.toFixed(4));
+export const number = (n: number): string => (Number.isInteger(n) ? String(n) : n.toFixed(4));
 
 const usd = (n: number): string => `$${n.toFixed(4)}`;
 
@@ -59,7 +59,7 @@ function statusText(status: RunStatus, completion?: Known<string> | null): strin
   return `in progress (${status.state}${progress}); no completed record yet`;
 }
 
-function callsText(c: CallTotals, recorded: boolean): string {
+export function callsText(c: CallTotals, recorded: boolean): string {
   if (!recorded)
     return "calls and cost: missing (this source records no calls, so they are unknown, not zero)";
   const parts = [
@@ -72,7 +72,7 @@ function callsText(c: CallTotals, recorded: boolean): string {
   return parts.join("; ");
 }
 
-const outcomesText = (o: OutcomeCounts): string =>
+export const outcomesText = (o: OutcomeCounts): string =>
   `${plural(o.trials, "trial")}: completed ${o.completed}, failed ${o.failed}, skipped ${o.skipped}, interrupted ${o.interrupted}`;
 
 function warningLines(warnings: readonly Warning[], prefix = "WARNING"): string[] {

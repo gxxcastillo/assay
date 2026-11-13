@@ -65,8 +65,8 @@ const labelsOf = (report: ComparisonReport): (string | null)[] => [
   ...report.metrics.map((m) => m.label),
 ];
 
-describe("a comparison flagged incomparable carries no label anywhere", () => {
-  test("a differing dataset withholds case, criterion, and metric labels, each with a reason", () => {
+describe("a dataset or expectation difference is decided case by case when cases are paired", () => {
+  test("a differing dataset name makes the comparison incomplete, not incomparable: each case is labelled on its own evidence, the aggregate metric is not", () => {
     const cases = [{ id: "c", trials: [pass()] }];
     const report = compared(
       pair(
@@ -75,19 +75,73 @@ describe("a comparison flagged incomparable carries no label anywhere", () => {
       ),
     );
 
-    expect(flagsOf(report, "dataset_differs")[0]).toMatchObject({ severity: "incomparable" });
-    expect(report.comparability.status).toBe("incomparable");
-    expect(report.labels.state).toBe("withheld");
-    expect(report.labels.reasons.join(" ")).toMatch(/flagged incomparable \(dataset_differs\)/);
-    expect(labelsOf(report).every((label) => label === null)).toBe(true);
-    const entry = caseOf(report, "c");
-    expect(entry.labelWithheld).toMatch(/flagged incomparable/);
-    expect(entry.criteria[0]?.labelWithheld).toMatch(/flagged incomparable/);
-    expect(report.metrics[0]?.labelWithheld).toMatch(/flagged incomparable/);
-    // The counts and the delta are still reported.
+    expect(flagsOf(report, "dataset_differs")[0]).toMatchObject({ severity: "incomplete" });
+    expect(report.comparability.status).toBe("incomplete");
+    expect(report.labels.state).toBe("available");
+    expect(caseOf(report, "c").label).toBe("unchanged");
+    // A metric aggregates the whole population, which is not one dataset.
+    expect(report.metrics[0]?.label).toBeNull();
+    expect(report.metrics[0]?.labelWithheld).toMatch(/dataset_differs/);
+    // The delta is still reported.
     expect(report.metrics[0]?.delta).toBeCloseTo(0.2);
   });
 
+  test("only the cases assessed against different expectations are withheld", () => {
+    const base = directPopulation({
+      runId: "base",
+      expectationVersion: "expectations-v1",
+      metrics: [rate(0.5)],
+      cases: [
+        { id: "same", trials: [fail()] },
+        { id: "moved", trials: [{ results: { g: "passed" }, expectations: "v1" }] },
+      ],
+    });
+    const cand = directPopulation({
+      runId: "cand",
+      expectationVersion: "expectations-v2",
+      metrics: [rate(0.7)],
+      cases: [
+        { id: "same", trials: [pass()] },
+        { id: "moved", trials: [{ results: { g: "passed" }, expectations: "v2" }] },
+      ],
+    });
+    const report = compared({ base, cand });
+
+    expect(flagsOf(report, "expectation_version_differs")[0]).toMatchObject({ severity: "incomplete" });
+    expect(flagsOf(report, "expectations_differ")[0]).toMatchObject({ severity: "incomplete" });
+    expect(report.comparability.status).toBe("incomplete");
+    expect(report.labels.state).toBe("available");
+    expect(caseOf(report, "same").label).toBe("improved");
+    expect(caseOf(report, "moved").label).toBeNull();
+    expect(caseOf(report, "moved").labelWithheld).toMatch(/different expectations/);
+    expect(report.metrics[0]?.label).toBeNull();
+    expect(report.metrics[0]?.labelWithheld).toMatch(/expectation_version_differs/);
+  });
+
+  test("an expectation digest that is missing on one side withholds that case only", () => {
+    const base = directPopulation({
+      runId: "base",
+      cases: [
+        { id: "a", trials: [fail()] },
+        { id: "b", trials: [{ results: { g: "passed" }, expectations: null }] },
+      ],
+    });
+    const cand = directPopulation({
+      runId: "cand",
+      cases: [
+        { id: "a", trials: [pass()] },
+        { id: "b", trials: [pass()] },
+      ],
+    });
+    const report = compared({ base, cand });
+
+    expect(caseOf(report, "a").label).toBe("improved");
+    expect(caseOf(report, "b").label).toBeNull();
+    expect(caseOf(report, "b").labelWithheld).toMatch(/not both known/);
+  });
+});
+
+describe("a comparison flagged incomparable carries no label anywhere", () => {
   test("the same populations on one dataset are labelled", () => {
     const cases = [{ id: "c", trials: [pass()] }];
     const report = compared(pair({ cases, metrics: [rate(0.5)] }, { cases, metrics: [rate(0.7)] }));

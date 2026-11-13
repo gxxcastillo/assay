@@ -88,8 +88,8 @@ describe("a flagged comparison of a scorer correction", () => {
     const order = positions(
       text,
       "COMPARABILITY: INCOMPARABLE",
-      "INCOMPARABLE (3)",
-      "INCOMPLETE (1)",
+      "INCOMPARABLE (2)",
+      "INCOMPLETE (2)",
       "POLICY: none. No policy: no improvement or regression labels",
       "BASELINE  assessment original",
       "CANDIDATE  assessment reviewed-1",

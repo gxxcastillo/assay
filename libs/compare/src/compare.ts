@@ -164,7 +164,8 @@ export function compare(
   // intact.
   const gateReasons: string[] = [];
   if (policy !== undefined) {
-    if (context.expectationVersion !== "same") {
+    // With paired cases the expectation version is decided per case, by each case's expectation digest.
+    if (alignment === null && context.expectationVersion !== "same") {
       gateReasons.push(
         context.expectationVersion === "differs"
           ? "the sides were assessed against different expectation versions"

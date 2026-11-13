@@ -226,6 +226,33 @@ describe("a scorer difference is not an improvement", () => {
     expect(report.comparability.status).toBe("incomparable");
   });
 
+  test("on the scorer-correction pair, a policy that accepts the scorer difference labels the matched cases and withholds only the rest", async () => {
+    const store = workspace.open();
+    const c = await importCorrection(store, workspace.directory());
+    const report = compare(store, c.beforeOriginal, c.afterOriginal, { policy: answersPolicy });
+    if (report.alignment.state !== "available") throw new Error("expected an alignment");
+
+    expect(report.comparability.status).toBe("incomplete");
+    expect(report.labels.state).toBe("available");
+    const matched = report.cases.filter((e) => e.alignment === "matched");
+    expect(report.alignment.matched).toBe(20);
+    expect(matched).toHaveLength(20);
+    // Criteria a verdict exists for are labelled; the rubric criterion is pending review on both sides, so
+    // it is withheld and the case as a whole is too.
+    const gate = matched.flatMap((e) => e.criteria.filter((x) => x.criterion.startsWith("gate-")));
+    expect(gate.length).toBeGreaterThan(0);
+    expect(gate.every((x) => x.label !== null)).toBe(true);
+    for (const e of matched) {
+      expect(e.criteria.find((x) => x.criterion === "rubric")?.labelWithheld).toMatch(/no verdict/);
+      expect(e.label).toBeNull();
+    }
+    // A case whose scenario or expectations changed has no label at any level.
+    for (const e of report.cases.filter((x) => x.alignment !== "matched")) {
+      expect(e.label).toBeNull();
+      expect(e.criteria.every((x) => x.label === null)).toBe(true);
+    }
+  });
+
   test("withholds every label under a policy that does not accept the difference", async () => {
     const store = workspace.open();
     const c = await importCorrection(store, workspace.directory());

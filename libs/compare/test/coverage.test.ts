@@ -355,7 +355,7 @@ describe("what makes a comparison flagged", () => {
   const one = (extra: Partial<DirectOptions> & { runId: string }) =>
     directPopulation({ cases: [{ id: "c", trials: [{ results: { g: "passed" } }] }], ...extra });
 
-  test("a differing expectation version, scorer, or dataset is incomparable; a differing repetition count is a note", () => {
+  test("a differing scorer is incomparable; a differing expectation version or dataset is incomplete, and a differing repetition count a note, when cases are paired", () => {
     const store = workspace.open();
     const base = directPopulation({
       runId: "base",
@@ -373,9 +373,9 @@ describe("what makes a comparison flagged", () => {
 
     const severities = Object.fromEntries(report.comparability.flags.map((f) => [f.code, f.severity]));
     expect(severities).toMatchObject({
-      expectation_version_differs: "incomparable",
+      expectation_version_differs: "incomplete",
       scorer_differs: "incomparable",
-      dataset_differs: "incomparable",
+      dataset_differs: "incomplete",
       repetitions_differ: "note",
     });
     expect(report.comparability.status).toBe("incomparable");

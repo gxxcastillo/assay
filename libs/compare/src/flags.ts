@@ -72,12 +72,25 @@ export function collectFlags(input: FlagInput): Comparability {
     }
   });
 
-  // Context: what the two sides were measured on.
+  // Context: what the two sides were measured on. When cases are paired, the dataset and the expectation
+  // version are only labels for what the cases already say one by one (scenario digest, expectation
+  // digest), and a case where they differ is withheld on its own, so the comparison is incomplete (some
+  // cases cannot be compared), not incomparable as a whole. Without paired cases there is nothing else to
+  // show the sides share an input, so it stays incomparable.
+  const paired = alignment !== null;
   if (context.dataset === "differs") {
-    add("dataset_differs", "incomparable", "both", "the sides name different datasets or dataset digests", {
-      baseline: baseline.report.run.dataset,
-      candidate: candidate.report.run.dataset,
-    } as Json);
+    add(
+      "dataset_differs",
+      paired ? "incomplete" : "incomparable",
+      "both",
+      paired
+        ? "the sides name different datasets or dataset digests; each case is matched by its own scenario digest, and a case whose input changed is not labelled"
+        : "the sides name different datasets or dataset digests",
+      {
+        baseline: baseline.report.run.dataset,
+        candidate: candidate.report.run.dataset,
+      } as Json,
+    );
   } else if (context.dataset === "unknown") {
     add(
       "dataset_unknown",
@@ -115,9 +128,11 @@ export function collectFlags(input: FlagInput): Comparability {
   if (context.expectationVersion === "differs") {
     add(
       "expectation_version_differs",
-      "incomparable",
+      paired ? "incomplete" : "incomparable",
       "both",
-      "the sides were assessed against different expectation versions",
+      paired
+        ? "the sides were assessed against different expectation versions; each case is compared by its own expectation digest, and a case assessed against different expectations is not labelled"
+        : "the sides were assessed against different expectation versions",
       {
         baseline: baseline.assessment.expectationVersion,
         candidate: candidate.assessment.expectationVersion,
@@ -134,9 +149,9 @@ export function collectFlags(input: FlagInput): Comparability {
   if (alignment !== null && alignment.expectationsDiffer > 0) {
     add(
       "expectations_differ",
-      "incomparable",
+      "incomplete",
       "both",
-      `${alignment.expectationsDiffer} shared case(s) were assessed against different expectation digests on the two sides`,
+      `${alignment.expectationsDiffer} shared case(s) were assessed against different expectation digests on the two sides; those cases are not labelled`,
       { cases: alignment.expectationsDiffer },
     );
   }

@@ -13,7 +13,7 @@
     },
     "apps/cli": {
       "name": "@assay/cli",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "bin": {
         "assay": "./src/bin.ts",
       },
@@ -29,21 +29,21 @@
     },
     "libs/adapter-contract": {
       "name": "@assay/adapter-contract",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@assay/records": "workspace:*",
       },
     },
     "libs/artifacts": {
       "name": "@assay/artifacts",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@assay/records": "workspace:*",
       },
     },
     "libs/inspect": {
       "name": "@assay/inspect",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@assay/artifacts": "workspace:*",
         "@assay/records": "workspace:*",
@@ -55,18 +55,18 @@
     },
     "libs/records": {
       "name": "@assay/records",
-      "version": "0.0.0",
+      "version": "0.1.0",
     },
     "libs/store": {
       "name": "@assay/store",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@assay/records": "workspace:*",
       },
     },
     "libs/testing": {
       "name": "@assay/testing",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@assay/adapter-contract": "workspace:*",
         "@assay/artifacts": "workspace:*",

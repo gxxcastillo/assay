@@ -7,6 +7,6 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@assay/records": "^0.1.0"
+    "@assay/records": "workspace:*"
   }
 }

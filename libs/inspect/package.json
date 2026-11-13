@@ -7,11 +7,11 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@assay/artifacts": "^0.1.0",
-    "@assay/records": "^0.1.0",
-    "@assay/store": "^0.1.0"
+    "@assay/artifacts": "workspace:*",
+    "@assay/records": "workspace:*",
+    "@assay/store": "workspace:*"
   },
   "devDependencies": {
-    "@assay/testing": "^0.1.0"
+    "@assay/testing": "workspace:*"
   }
 }

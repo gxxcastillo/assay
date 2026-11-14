@@ -1,8 +1,10 @@
 import type { AnyRecord, Known, Metric, Origin } from "@assay/records";
+import type { AssessOutput, AssessRequest } from "./assess";
 
 // The adapter contract: what a project-owned adapter declares and does. This file holds types, one
 // constant, and a few small pure helpers. It imports only types from @assay/records, so depending on
-// it adds no runtime weight: no database, no store, no file access.
+// it adds no runtime weight: no database, no store, no file access. (`assess.ts` also holds the pure
+// checks applied to what `assess` returns; they use `@assay/records`, which has no dependencies.)
 
 /**
  * The version of this contract. An adapter states the version it was written against in
@@ -15,12 +17,31 @@ export const SUPPORTED_CONTRACT_VERSIONS: readonly number[] = [1];
 /** What a scenario digest covers, as the project says. */
 export type DigestCoverage = "input" | "expectation" | "dataset_context";
 
-/** An operation an adapter can offer. Only `import` exists in contract version 1. */
+/** An operation an adapter can offer. `import` and `assess` have methods in contract version 1; `run` has none yet. */
 export type OperationName = "import" | "assess" | "run";
 
 export interface OperationDeclaration {
   /** Whether the operation can spend money. Assay requires explicit authorization before dispatching one that can. */
   readonly canSpend: boolean;
+}
+
+/** Where an operation sends the evidence it is given. Absent means local: nothing leaves the machine. */
+export type OperationDestination =
+  { readonly kind: "local" } | { readonly kind: "hosted"; readonly name: string };
+
+/**
+ * What an adapter declares about `assess`, so the dispatch gate can be fed before anything runs.
+ *
+ * - `canSpend`: the scorer can spend money (a model-based judge). Authorization is then required.
+ * - `spendControl`: required when `canSpend` is true, and meaningless otherwise. `supported` says the
+ *   adapter honors the project's own spend control (a cap); `unsupported` says it cannot, in which case
+ *   Assay refuses to dispatch it rather than run it uncapped.
+ * - `destination`: where the evidence goes while scoring. Default local. A hosted destination needs the
+ *   project's opt-in for that destination before Assay dispatches.
+ */
+export interface AssessDeclaration extends OperationDeclaration {
+  readonly spendControl?: "supported" | "unsupported";
+  readonly destination?: OperationDestination;
 }
 
 /**
@@ -30,12 +51,13 @@ export interface OperationDeclaration {
 export interface AdapterCapabilities {
   /**
    * The operations offered. `import` is always offered and never spends: it reads saved files.
-   * `assess` and `run` may be declared so the shape is stable, but contract version 1 defines no
-   * method for them and Assay dispatches neither.
+   * `assess` is offered if and only if the adapter has an `assess` method (`defineAdapter` checks both
+   * directions). `run` may be declared so the shape is stable, but contract version 1 defines no
+   * method for it and Assay does not dispatch it.
    */
   readonly operations: {
     readonly import: { readonly canSpend: false };
-    readonly assess?: OperationDeclaration;
+    readonly assess?: AssessDeclaration;
     readonly run?: OperationDeclaration;
   };
   /** The execution origins the adapter's evidence can carry. */
@@ -118,6 +140,14 @@ export interface Adapter {
   readonly metrics: readonly MetricDeclaration[];
   /** Reads a source and yields its records. Never writes to the source or to a store. */
   import(request: ImportRequest): Promise<ImportOutput>;
+  /**
+   * Present if and only if `capabilities.operations.assess` is declared. Scores saved outputs that
+   * Assay has already verified and returns the records of a NEW assessment (see `AssessRequest` and
+   * `AssessOutput`). It never touches the store or the source files, never mutates what it was
+   * given, never reads a clock (the caller supplies `assessedAt`), and is deterministic when its
+   * scorer is. A project whose rules forbid the reassessment throws an `AssessRefusedError`.
+   */
+  assess?(request: AssessRequest): Promise<AssessOutput>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -243,6 +273,40 @@ export function adapterProblems(adapter: Adapter): string[] {
     if (declared !== undefined && typeof declared.canSpend !== "boolean") {
       problems.push(`capabilities.operations.${name}.canSpend must be true or false`);
     }
+  }
+  const assess = operations?.assess;
+  if (assess !== undefined && typeof assess === "object") {
+    if (typeof adapter.assess !== "function") {
+      problems.push("capabilities.operations.assess is declared, so assess must be a function");
+    }
+    if (
+      assess.canSpend === true &&
+      assess.spendControl !== "supported" &&
+      assess.spendControl !== "unsupported"
+    ) {
+      problems.push(
+        'capabilities.operations.assess can spend, so spendControl must be "supported" or "unsupported"',
+      );
+    }
+    if (
+      assess.spendControl !== undefined &&
+      assess.spendControl !== "supported" &&
+      assess.spendControl !== "unsupported"
+    ) {
+      problems.push('capabilities.operations.assess.spendControl must be "supported" or "unsupported"');
+    }
+    const destination = assess.destination as { kind?: unknown; name?: unknown } | undefined;
+    if (destination !== undefined) {
+      if (destination.kind === "hosted") {
+        if (!nonBlank(destination.name)) {
+          problems.push("capabilities.operations.assess.destination is hosted and must name the destination");
+        }
+      } else if (destination.kind !== "local") {
+        problems.push('capabilities.operations.assess.destination.kind must be "local" or "hosted"');
+      }
+    }
+  } else if (typeof adapter.assess === "function") {
+    problems.push("the adapter has an assess method but capabilities.operations.assess is not declared");
   }
   if (!Array.isArray(capabilities.origins) || capabilities.origins.length === 0) {
     problems.push("capabilities.origins must list the origins the adapter's evidence can carry");

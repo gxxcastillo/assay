@@ -277,3 +277,51 @@ describe("schema versions", () => {
     }
   });
 });
+
+describe("the attempt record of a reassessment", () => {
+  const basis = `assessment:sha256:${"1".repeat(64)}`;
+  const artifactId = `artifact:sha256:${"2".repeat(64)}`;
+  const withOperation = (operation: unknown) => {
+    const base = source();
+    return { ...base, attempt: { ...base.attempt, operation } };
+  };
+  const operation = {
+    name: "assess",
+    basis,
+    decision: "allowed",
+    destination: { kind: "local" },
+    spend: { state: "not_required" },
+    artifacts: [artifactId],
+  };
+
+  test("states the operation, the gate's decision and grounds, the artifacts verified, and usage", () => {
+    expect(validateRecord(withOperation(operation)).ok).toBe(true);
+    const spending = withOperation({
+      ...operation,
+      destination: { kind: "hosted", name: "judge-cloud", optedIn: true },
+      spend: { state: "authorized", control: "supported", capUsd: 2 },
+      usage: { calls: 3, inputTokens: 900, outputTokens: 30, cost: { basis: "billed", usd: 0.01 } },
+    });
+    expect(validateRecord(viaJson(spending)).ok).toBe(true);
+  });
+
+  test("an import has none, and one is optional so earlier sources stay valid", () => {
+    expect(validateRecord(source()).ok).toBe(true);
+  });
+
+  test("refuses a record that says anything but that the gate allowed it", () => {
+    for (const bad of [
+      { ...operation, decision: "refused" },
+      { ...operation, destination: { kind: "hosted", name: "judge-cloud", optedIn: false } },
+      { ...operation, spend: { state: "authorized", control: "unsupported" } },
+      { ...operation, basis: artifactId },
+      { ...operation, usage: { calls: -1, cost: { basis: "not_billed" } } },
+    ]) {
+      expect(validateRecord(withOperation(bad)).ok).toBe(false);
+    }
+  });
+
+  test("is attempt metadata: it takes no part in the source's digest", () => {
+    expect(recordId(source())).toBe(recordId(withOperation(operation) as never));
+  });
+});

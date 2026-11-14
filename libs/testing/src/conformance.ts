@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { Adapter } from "@assay/adapter-contract";
-import { CHECK_NAMES, checkAdapter } from "./checks";
+import { checkAdapter, checkNamesFor } from "./checks";
 import type { ConformanceFixtures } from "./checks";
 
-export { CHECK_NAMES, checkAdapter } from "./checks";
+export { ASSESS_CHECK_NAMES, CHECK_NAMES, checkAdapter, checkNamesFor } from "./checks";
 export type { CheckName, CheckResult, ConformanceFixtures, ConformanceSource } from "./checks";
 
 /**
@@ -32,7 +32,12 @@ export type { CheckName, CheckResult, ConformanceFixtures, ConformanceSource } f
  * it preserves the source's identities; its records stay within what it declares; it refuses unknown
  * source versions; importing again is a no-op against a real temp-dir store; the same source read
  * from two locations is one execution; it emits the same records every time; and, when `alter` is
- * given, an altered copy is kept as a conflict. Fixtures must be invented data, never real evidence.
+ * given, an altered copy is kept as a conflict. An adapter that declares `assess` also gets the assess
+ * checks (supply `assess` in the fixtures to say which scorer to ask for): its records are accepted by the
+ * store, equal input gives equal records, it never mutates the evidence it is given, it does not score
+ * bytes that changed after verification, it emits a new assessment with its own evaluator identity, and
+ * its usage matches the `canSpend` it declares. An import-only adapter has exactly the checks above.
+ * Fixtures must be invented data, never real evidence.
  */
 export function registerConformance(
   adapter: Adapter,
@@ -40,7 +45,7 @@ export function registerConformance(
   options: { readonly project?: string } = {},
 ): void {
   describe(`adapter conformance: ${adapter.name}`, () => {
-    for (const name of CHECK_NAMES) {
+    for (const name of checkNamesFor(adapter)) {
       const applies = name !== "keeps an altered copy as a conflict" || fixtures.alter !== undefined;
       (applies ? test : test.skip)(name, async () => {
         const [result] = await checkAdapter(adapter, fixtures, { ...options, only: [name] });

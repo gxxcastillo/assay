@@ -14,7 +14,15 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compareEvidence, identityKey, recordId } from "@assay/records";
-import { ArtifactLocatorError, referenceFile, verifyArtifact, verifyAtAny } from "../src/index";
+import {
+  ArtifactLocatorError,
+  ArtifactReadError,
+  readArtifact,
+  referenceFile,
+  verifyArtifact,
+  verifyAtAny,
+  verifyWhere,
+} from "../src/index";
 import type { ArtifactSpec } from "../src/index";
 
 const directories: string[] = [];
@@ -356,5 +364,71 @@ describe("reading the bytes", () => {
     const after = openDescriptors() ?? 0;
     // One leaked descriptor per call would add 300; allow for incidental runtime descriptors.
     expect(after - before).toBeLessThan(10);
+  });
+});
+
+describe("reading verified bytes", () => {
+  async function recorded(root: string, content: string | Uint8Array) {
+    writeFileSync(join(root, "response.json"), content);
+    return referenceFile(spec(root, "response.json"));
+  }
+
+  test("returns exactly the bytes the record describes", async () => {
+    const root = workspace();
+    const record = await recorded(root, "héllo\n");
+    expect(new TextDecoder().decode(await readArtifact(record, { root }))).toBe("héllo\n");
+    const long = new Uint8Array(200_000).map((_, i) => i % 251);
+    const big = await recorded(root, long);
+    expect(await readArtifact(big, { root })).toEqual(long);
+    const empty = await recorded(root, "");
+    expect((await readArtifact(empty, { root })).byteLength).toBe(0);
+  });
+
+  test("refuses bytes that changed, are gone, or cannot be checked, saying which", async () => {
+    const root = workspace();
+    const record = await recorded(root, "hello");
+    writeFileSync(join(root, "response.json"), "jello");
+    const changed = await readArtifact(record, { root }).catch((e: unknown) => e);
+    expect(changed).toBeInstanceOf(ArtifactReadError);
+    expect(changed).toMatchObject({ availability: "changed", artifact: "run-1/s1/response.json" });
+    expect((changed as Error).message).toContain("same size, different content");
+
+    writeFileSync(join(root, "response.json"), "longer than before");
+    expect(await readArtifact(record, { root }).catch((e: unknown) => e)).toMatchObject({
+      availability: "changed",
+    });
+
+    rmSync(join(root, "response.json"));
+    expect(await readArtifact(record, { root }).catch((e: unknown) => e)).toMatchObject({
+      availability: "missing",
+    });
+
+    mkdirSync(join(root, "response.json"));
+    expect(await readArtifact(record, { root }).catch((e: unknown) => e)).toMatchObject({
+      availability: "unverifiable",
+    });
+    expect(
+      await readArtifact({ ...record, locator: "../outside" }, { root }).catch((e: unknown) => e),
+    ).toMatchObject({ availability: "unverifiable" });
+  });
+});
+
+describe("verifying where the bytes were found", () => {
+  test("names the place that held them, and none when no place did", async () => {
+    const first = workspace();
+    const second = workspace();
+    writeFileSync(join(first, "response.json"), "hello");
+    const record = await referenceFile(spec(first, "response.json"));
+    writeFileSync(join(second, "response.json"), "hello");
+    rmSync(join(first, "response.json"));
+
+    const found = await verifyWhere(record, [first, second]);
+    expect(found.verification.availability).toBe("referenced");
+    expect(found.root).toBe(second);
+
+    rmSync(join(second, "response.json"));
+    const gone = await verifyWhere(record, [first, second]);
+    expect(gone.verification.availability).toBe("missing");
+    expect(gone.root).toBeUndefined();
   });
 });

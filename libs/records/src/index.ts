@@ -22,6 +22,7 @@ export {
   SUPPORTED_SCHEMA_VERSIONS,
   known,
   missing,
+  operationUsageProblems,
 } from "./records";
 export type {
   AnyRecord,
@@ -37,6 +38,8 @@ export type {
   Metric,
   ObservationKey,
   ObservationRecord,
+  OperationAttempt,
+  OperationUsage,
   Origin,
   RecordId,
   RecordKind,

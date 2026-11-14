@@ -3,6 +3,14 @@
 // temp-workspace helper is `@assay/testing/workspace`.
 
 export { referenceAdapter } from "./reference/adapter";
+export { REFERENCE_SCORER_COMMIT, REFERENCE_SCORER_REVISION } from "./reference/assess";
+export {
+  SYNTHETIC_MODEL,
+  SYNTHETIC_PROMPT,
+  SYNTHETIC_RATE_USD,
+  syntheticJudgeAdapter,
+} from "./reference/judge";
+export type { SyntheticJudgeOptions } from "./reference/judge";
 export { referenceFixtures } from "./fixtures/conformance";
 export { FORMAT_VERSION, LEGACY_VERSION, SOURCE_SYSTEM } from "./reference/format";
 export type { ArmSummary, RunHeader, SummaryFile } from "./reference/format";
@@ -54,5 +62,6 @@ export type {
   SummaryRow,
 } from "./fixtures/summaries";
 export { checkAdapter } from "./checks";
+export { ASSESS_CHECK_NAMES, CHECK_NAMES, checkNamesFor } from "./checks";
 export type { CheckName, CheckResult, ConformanceFixtures, ConformanceSource } from "./checks";
 export { importFromAdapter } from "./import-from-adapter";

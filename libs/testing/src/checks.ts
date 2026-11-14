@@ -1,10 +1,31 @@
 import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { defineAdapter, isUnsupportedSourceVersion } from "@assay/adapter-contract";
-import type { Adapter, ImportOutput } from "@assay/adapter-contract";
-import { canonicalJson, recordId, validateRecord } from "@assay/records";
-import type { AnyRecord, ObservationKey, RunKey, SourceRecord } from "@assay/records";
+import {
+  assessCoverageProblems,
+  defineAdapter,
+  isUnsupportedSourceVersion,
+  parseAssessOutput,
+} from "@assay/adapter-contract";
+import type {
+  Adapter,
+  AssessOutput,
+  AssessRequest,
+  AssessedTrial,
+  EvaluatorReference,
+  ImportOutput,
+} from "@assay/adapter-contract";
+import { readArtifact } from "@assay/artifacts";
+import { canonicalJson, digestJson, recordId, validateRecord } from "@assay/records";
+import type {
+  AnyRecord,
+  ArtifactRecord,
+  AssessmentRecord,
+  Json,
+  ObservationKey,
+  RunKey,
+  SourceRecord,
+} from "@assay/records";
 import { openStore } from "@assay/store";
 import type { Store } from "@assay/store";
 import { importFromAdapter } from "./import-from-adapter";
@@ -32,6 +53,11 @@ export interface ConformanceFixtures {
    * given, the suite also checks that the altered copy is kept as a conflict.
    */
   alter?(location: string): void | Promise<void>;
+  /**
+   * Required when the adapter declares `assess`: which scorer to ask for (and, optionally, the
+   * settings), so the suite can rescore the valid source it imports.
+   */
+  readonly assess?: { readonly evaluator: EvaluatorReference; readonly settings?: Json };
 }
 
 export const CHECK_NAMES = [
@@ -45,7 +71,26 @@ export const CHECK_NAMES = [
   "emits the same records every time",
   "keeps an altered copy as a conflict",
 ] as const;
-export type CheckName = (typeof CHECK_NAMES)[number];
+export type ImportCheckName = (typeof CHECK_NAMES)[number];
+
+/** Registered only for an adapter that declares `assess`; an import-only adapter has exactly the checks above. */
+export const ASSESS_CHECK_NAMES = [
+  "assess returns records the store accepts",
+  "assess is deterministic for equal input",
+  "assess never mutates the evidence it is given",
+  "assess refuses altered evidence",
+  "assess accounts for every trial it was handed",
+  "assess emits a new assessment with its own evaluator identity",
+  "assess honors the declared canSpend",
+] as const;
+export type AssessCheckName = (typeof ASSESS_CHECK_NAMES)[number];
+export type CheckName = ImportCheckName | AssessCheckName;
+
+/** The checks that apply to an adapter: the import checks, and the assess checks when it declares `assess`. */
+export const checkNamesFor = (adapter: Adapter): readonly CheckName[] => [
+  ...CHECK_NAMES,
+  ...(adapter.capabilities?.operations?.assess === undefined ? [] : ASSESS_CHECK_NAMES),
+];
 
 export interface CheckResult {
   readonly name: CheckName;
@@ -128,7 +173,254 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 
 type Check = (session: Session) => Promise<string[]>;
 
-const CHECKS: Record<CheckName, Check> = {
+// ---------------------------------------------------------------------------------------------
+// What an assess check hands the adapter: the evidence of a valid source, imported into a real store,
+// with accessors that read the artifacts from the source's own location (digest-checked).
+// ---------------------------------------------------------------------------------------------
+
+interface AssessSetup {
+  readonly request: AssessRequest;
+  readonly store: Store;
+  /** The place the artifacts are read from. */
+  readonly root: string;
+  /** Every accessor read, and whether it failed. */
+  readonly reads: { artifact: string; failed: boolean }[];
+}
+
+const textOf = (value: unknown): string => canonicalJson(value);
+
+/** What the adapter was given, minus the accessors, for before-and-after comparison. */
+const snapshotOf = (request: AssessRequest): string =>
+  textOf({
+    run: request.run,
+    basis: request.basis,
+    settings: request.settings,
+    evaluator: request.evaluator,
+    trials: request.trials.map((t) => ({
+      id: t.id,
+      identity: t.identity,
+      observation: t.observation,
+      judged: t.judged ?? null,
+      outputs: t.outputs.map((o) => ({ role: o.role, artifact: o.artifact, record: o.record })),
+    })),
+  });
+
+/**
+ * `isolated`: read the source from a copy of its own, for a check that changes files. Whatever
+ * `fixtures.valid` returns, the check then changes only a disposable copy.
+ */
+async function assessSetup(
+  session: Session,
+  options: { readonly isolated?: boolean } = {},
+): Promise<AssessSetup> {
+  const { adapter, fixtures } = session;
+  if (fixtures.assess === undefined) {
+    throw new Error(
+      "the adapter declares assess, so the conformance fixtures must say which scorer to ask for (fixtures.assess)",
+    );
+  }
+  const source = await session.source();
+  const location = options.isolated === true ? session.copy(source.location) : source.location;
+  const store = session.store();
+  await importFromAdapter(store, adapter, { location, importedAt: session.importedAt() });
+  const basis =
+    store.listAssessments().find((a) => a.record.members.length > 0 && a.record.label === "original") ??
+    store.listAssessments().find((a) => a.record.members.length > 0);
+  if (basis === undefined) throw new Error("the valid source holds no assessment with members to rescore");
+  const runRef = { suite: basis.record.suite, key: basis.record.run };
+  const run = store.getRun(runRef)?.evidence;
+  if (run === undefined) throw new Error("the valid source's run is not stored");
+  const root = store.getVersion(run.id)?.locations[0] ?? location;
+  const reads: AssessSetup["reads"] = [];
+  const observations = store.listObservations({
+    run: runRef,
+    ...(basis.record.armId === undefined ? {} : { armId: basis.record.armId }),
+  });
+  const members = new Map(basis.record.members.map((m) => [m.trial, m]));
+  const trials: AssessedTrial[] = observations.map((o) => {
+    const member = members.get(o.identity);
+    const judged = member === undefined ? undefined : store.getVersion(member.evaluation);
+    return {
+      identity: o.identity,
+      id: o.id,
+      observation: structuredClone(o.record),
+      outputs: o.record.outputs.map((output) => {
+        const stored = store.getVersion(output.artifact)?.record as ArtifactRecord;
+        const record = structuredClone(stored);
+        return {
+          role: output.role,
+          artifact: output.artifact,
+          record,
+          bytes: async () => {
+            const name = `${record.scope}/${record.name}`;
+            try {
+              const bytes = await readArtifact(record, { root });
+              reads.push({ artifact: name, failed: false });
+              return bytes;
+            } catch (error) {
+              reads.push({ artifact: name, failed: true });
+              throw error;
+            }
+          },
+        };
+      }),
+      ...(member === undefined || judged === undefined || judged.record.kind !== "evaluation"
+        ? {}
+        : {
+            judged: {
+              id: member.evaluation,
+              evaluation: structuredClone(judged.record),
+              basis: member.basis,
+            },
+          }),
+    };
+  });
+  const declaration = adapter.capabilities.operations.assess;
+  const request: AssessRequest = {
+    project: session.project,
+    assessedAt: session.importedAt(),
+    label: "conformance-rescore",
+    evaluator: fixtures.assess.evaluator,
+    settings: fixtures.assess.settings ?? {},
+    run: { id: run.id, record: structuredClone(run.record) },
+    basis: { id: basis.id, record: structuredClone(basis.record) as AssessmentRecord },
+    trials,
+    ...(declaration?.canSpend === true ? { spend: {} } : {}),
+  };
+  return { request, store, root, reads };
+}
+
+async function runAssess(session: Session, request: AssessRequest): Promise<AssessOutput> {
+  const assess = session.adapter.assess;
+  if (assess === undefined) throw new Error("the adapter declares assess but has no assess method");
+  return assess.call(session.adapter, request);
+}
+
+const ASSESS_CHECKS: Record<AssessCheckName, Check> = {
+  async "assess returns records the store accepts"(session) {
+    const problems: string[] = [];
+    const setup = await assessSetup(session);
+    const output = await runAssess(session, setup.request);
+    const invalid = output.records.flatMap((record, index) => {
+      const result = validateRecord(record);
+      return result.ok
+        ? []
+        : [`record ${index}: ${result.issues[0]?.path || "(record)"}: ${result.issues[0]?.message}`];
+    });
+    if (invalid.length > 0) return invalid;
+    // The attempt record Assay would add, in its simplest form, so the batch can be imported as it would be.
+    const source: SourceRecord = {
+      kind: "source",
+      schemaVersion: 1,
+      project: session.project,
+      system: session.adapter.system,
+      sourceId: "conformance-assess",
+      contentDigest: digestJson(output.records.map((r) => recordId(r)).sort()),
+      locator: "assess:conformance",
+      attempt: {
+        importedAt: session.importedAt(),
+        adapter: { name: session.adapter.name, version: session.adapter.version },
+      },
+    };
+    const link = recordId(source);
+    try {
+      setup.store.importRecords([
+        source,
+        ...output.records.map((r) => ({ ...r, source: link }) as AnyRecord),
+      ]);
+    } catch (error) {
+      problems.push(`the store refused the records: ${messageOf(error)}`);
+    }
+    return problems;
+  },
+
+  async "assess is deterministic for equal input"(session) {
+    const setup = await assessSetup(session);
+    const ids = async (): Promise<string> => {
+      const output = await runAssess(session, setup.request);
+      return textOf({ records: output.records.map((r) => recordId(r)).sort(), usage: output.usage ?? null });
+    };
+    const first = await ids();
+    const second = await ids();
+    return first === second ? [] : ["assessing the same evidence twice yielded different records"];
+  },
+
+  async "assess never mutates the evidence it is given"(session) {
+    const setup = await assessSetup(session);
+    const before = snapshotOf(setup.request);
+    await runAssess(session, setup.request);
+    return snapshotOf(setup.request) === before ? [] : ["the request's records were changed by assess"];
+  },
+
+  async "assess refuses altered evidence"(session) {
+    // On a copy of its own: the files are changed here, so they must never be the fixture's.
+    const setup = await assessSetup(session, { isolated: true });
+    const targets = setup.request.trials.flatMap((t) => t.outputs);
+    if (targets.length === 0) return [];
+    // Change the bytes after the request was built, as files edited after verification would be. Every
+    // output is changed, so whichever one the adapter reads is one that no longer matches its digest.
+    for (const path of new Set(targets.map((t) => join(setup.root, t.record.locator)))) {
+      const original = await Bun.file(path).bytes();
+      await Bun.write(path, new Uint8Array([...original, 33]));
+    }
+    const problems: string[] = [];
+    try {
+      await runAssess(session, setup.request);
+      // Returning at all is acceptable only if the adapter never needed the altered bytes: a read that
+      // failed and was then swallowed means it scored evidence it knew had changed. (An adapter that
+      // returns having read nothing is not failed: whether a scorer must read the bytes is its own.)
+      if (setup.reads.some((r) => r.failed)) {
+        problems.push("a read of altered bytes failed and assess scored anyway instead of refusing");
+      }
+    } catch {
+      // Refusing is the expected outcome.
+    }
+    return problems;
+  },
+
+  async "assess accounts for every trial it was handed"(session) {
+    const setup = await assessSetup(session);
+    const output = await runAssess(session, setup.request);
+    const assessment = output.records.find((r): r is AssessmentRecord => r.kind === "assessment");
+    if (assessment === undefined) return ["assess returned no assessment"];
+    return assessCoverageProblems(setup.request, assessment);
+  },
+
+  async "assess emits a new assessment with its own evaluator identity"(session) {
+    const setup = await assessSetup(session);
+    const declaration = session.adapter.capabilities.operations.assess;
+    if (declaration === undefined) return [];
+    const output = await runAssess(session, setup.request);
+    const parsed = parseAssessOutput(setup.request, declaration, output);
+    return parsed.ok ? [] : [...parsed.problems];
+  },
+
+  async "assess honors the declared canSpend"(session) {
+    const setup = await assessSetup(session);
+    const declaration = session.adapter.capabilities.operations.assess;
+    if (declaration === undefined) return [];
+    const output = await runAssess(session, setup.request);
+    const problems: string[] = [];
+    const evaluators = output.records.flatMap((r) => (r.kind === "assessment" ? [r.evaluator] : []));
+    if (!declaration.canSpend) {
+      if (output.usage !== undefined)
+        problems.push("the adapter declares it cannot spend but reported usage");
+      if (evaluators.some((e) => e.kind === "ai"))
+        problems.push("the adapter declares it cannot spend but its evaluator is ai");
+    } else {
+      if (output.usage === undefined)
+        problems.push("the adapter declares it can spend but reported no usage");
+      if (declaration.spendControl === undefined)
+        problems.push("the adapter can spend and declares no spendControl");
+    }
+    return problems;
+  },
+};
+
+const isAssessCheck = (name: CheckName): name is AssessCheckName =>
+  (ASSESS_CHECK_NAMES as readonly string[]).includes(name);
+
+const CHECKS: Record<ImportCheckName, Check> = {
   async "declares a compatible contract and capabilities"({ adapter }) {
     try {
       defineAdapter(adapter);
@@ -388,7 +680,7 @@ export async function checkAdapter(
   options: CheckOptions = {},
 ): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
-  for (const name of CHECK_NAMES) {
+  for (const name of checkNamesFor(adapter)) {
     if (options.only !== undefined && !options.only.includes(name)) continue;
     if (name === "keeps an altered copy as a conflict" && fixtures.alter === undefined) {
       results.push({ name, ok: true, problems: [], skipped: true });
@@ -396,7 +688,7 @@ export async function checkAdapter(
     }
     const session = new Session(adapter, fixtures, options.project ?? "conformance");
     try {
-      const problems = await CHECKS[name](session);
+      const problems = await (isAssessCheck(name) ? ASSESS_CHECKS[name] : CHECKS[name])(session);
       results.push({ name, ok: problems.length === 0, problems, skipped: false });
     } catch (error) {
       results.push({ name, ok: false, problems: [`threw: ${messageOf(error)}`], skipped: false });

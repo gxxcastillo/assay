@@ -3,12 +3,13 @@ import {
   compareCommand,
   importCommand,
   listCommand,
+  rescoreCommand,
   restrictCommand,
   showCommand,
   unrestrictCommand,
 } from "./commands";
 import type { Options } from "./commands";
-import { CliError, EXIT } from "./errors";
+import { CliError, EXIT, errorEnvelope } from "./errors";
 import { toCliError } from "./failures";
 import type { Io } from "./io";
 
@@ -23,6 +24,9 @@ usage:
   assay show <run-or-assessment>       one run (or assessment) in full
   assay compare --baseline <assessment> --candidate <assessment>
                                        compare two assessments, with flags and no labels
+  assay rescore <assessment> --label <text> --evaluator <id[@revision]>
+                                       score the assessment's saved outputs again through the
+                                       project's adapter; stored as a new assessment beside it
   assay restrict --reason <text>       refuse to show the project's evidence
   assay unrestrict                     lift the restriction
 
@@ -40,9 +44,17 @@ options:
   --select <id>     compare: read this stored version of a run or an observation instead of the
                     first-stored one (repeatable)
   --cases <n|all>   compare: how many changed cases to list in text (default 20)
+  --label <text>    rescore: the new assessment's label (required; part of its identity)
+  --evaluator <id>  rescore: the scorer to ask the adapter for, <id> or <id>@<revision> (required);
+                    a scoped id is @scope/name, with an optional revision: @scope/name@3
+  --settings <json> rescore: scorer settings, a JSON object or @<file> (recorded on the assessment)
+  --authorize-spend rescore: allow an adapter that declares it can spend to do so (never implied)
+  --spend-cap <usd> rescore: the cap passed to a spending adapter; needs --authorize-spend
   --help            this text
 
-Nothing here contacts a network service or spends money.
+Assay contacts no network service. Only rescore runs anything of the project's, the adapter's
+scorer; it spends money only with --authorize-spend and an adapter that declares it can, and a
+scorer that would send evidence to a hosted service is refused (no project setting enables one).
 `;
 
 const COMMON = ["config", "store", "json", "help"] as const;
@@ -51,6 +63,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   list: COMMON,
   show: [...COMMON, "arm", "artifacts", "members", "trials"],
   compare: [...COMMON, "baseline", "candidate", "select", "cases"],
+  rescore: [...COMMON, "label", "evaluator", "settings", "authorize-spend", "spend-cap"],
   restrict: [...COMMON, "reason"],
   unrestrict: COMMON,
 };
@@ -63,6 +76,12 @@ const ARGUMENTS: Readonly<Record<string, { min: number; max: number; usage: stri
     max: 0,
     usage:
       "assay compare --baseline <assessment-id> --candidate <assessment-id> [--select <record-id>]... [--cases <n|all>]",
+  },
+  rescore: {
+    min: 1,
+    max: 1,
+    usage:
+      "assay rescore <assessment-id> --label <text> --evaluator <id[@revision]> [--settings <json|@file>] [--authorize-spend [--spend-cap <usd>]]",
   },
   restrict: { min: 0, max: 0, usage: "assay restrict --reason <text>" },
   unrestrict: { min: 0, max: 0, usage: "assay unrestrict" },
@@ -79,9 +98,7 @@ export async function main(argv: readonly string[], io: Io): Promise<number> {
   } catch (raw) {
     const error = toCliError(raw);
     if (json) {
-      io.stderr(
-        `${JSON.stringify({ error: { code: error.code, message: error.message, hint: error.hint ?? null } })}\n`,
-      );
+      io.stderr(`${JSON.stringify(errorEnvelope(error))}\n`);
     } else {
       io.stderr(`assay: ${error.message}\n${error.hint === undefined ? "" : `  ${error.hint}\n`}`);
     }
@@ -152,6 +169,11 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
     candidate: values.candidate,
     select: values.select ?? [],
     cases: values.cases,
+    label: values.label,
+    evaluator: values.evaluator,
+    settings: values.settings,
+    authorizeSpend: values["authorize-spend"] === true,
+    spendCap: values["spend-cap"],
   };
   const first = positionals[0] as string;
   switch (command) {
@@ -163,6 +185,8 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
       return showCommand(io, options, first);
     case "compare":
       return compareCommand(io, options);
+    case "rescore":
+      return rescoreCommand(io, options, first);
     case "restrict":
       return restrictCommand(io, options);
     default:
@@ -188,6 +212,11 @@ function parse(args: readonly string[]) {
       candidate: { type: "string" },
       select: { type: "string", multiple: true },
       cases: { type: "string" },
+      label: { type: "string" },
+      evaluator: { type: "string" },
+      settings: { type: "string" },
+      "authorize-spend": { type: "boolean" },
+      "spend-cap": { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });

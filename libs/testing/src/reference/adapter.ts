@@ -9,7 +9,7 @@ import {
   defineAdapter,
   requireSupportedSourceVersion,
 } from "@assay/adapter-contract";
-import type { Adapter, ImportOutput, ImportRequest, MetricDeclaration } from "@assay/adapter-contract";
+import type { Adapter, ImportOutput, ImportRequest } from "@assay/adapter-contract";
 import { SCHEMA_VERSIONS, digestJson, identityKey, known, missing, recordId } from "@assay/records";
 import type {
   AnyRecord,
@@ -29,7 +29,9 @@ import type {
   SourceRecord,
   Warning,
 } from "@assay/records";
+import { assessSource } from "./assess";
 import { FORMAT_VERSION, LEGACY_VERSION, SOURCE_SYSTEM } from "./format";
+import { METRICS, METRIC_FIELDS, populationMetrics } from "./metrics";
 
 // The reference adapter: reads the reference source format (see ./format) and yields Assay records.
 // It exists to be run by the conformance suite and by Assay's own tests, and it shows the pieces an
@@ -49,45 +51,6 @@ import { FORMAT_VERSION, LEGACY_VERSION, SOURCE_SYSTEM } from "./format";
 const ADAPTER_NAME = "reference";
 const ADAPTER_VERSION = "1.0.0";
 
-/** The metrics this adapter emits, with the meaning the source does not state. `field` is the source's own name. */
-const METRIC_FIELDS = [
-  {
-    field: "gatesPassed",
-    name: "gates_passed",
-    direction: "higher_is_better",
-    aggregation: "sum",
-    unit: "count",
-  },
-  {
-    field: "gatesTotal",
-    name: "gates_total",
-    direction: "not_directional",
-    aggregation: "sum",
-    unit: "count",
-  },
-  {
-    field: "pendingReview",
-    name: "pending_review",
-    direction: "lower_is_better",
-    aggregation: "sum",
-    unit: "count",
-  },
-  {
-    field: "passRate",
-    name: "pass_rate",
-    direction: "higher_is_better",
-    aggregation: "rate",
-    unit: "fraction",
-  },
-] as const;
-
-const METRICS: readonly MetricDeclaration[] = METRIC_FIELDS.map((m) => ({
-  name: m.name,
-  unit: known(m.unit),
-  direction: m.direction,
-  aggregation: m.aggregation,
-}));
-
 export const referenceAdapter: Adapter = defineAdapter({
   name: ADAPTER_NAME,
   version: ADAPTER_VERSION,
@@ -95,13 +58,14 @@ export const referenceAdapter: Adapter = defineAdapter({
   system: SOURCE_SYSTEM,
   sourceVersions: [String(FORMAT_VERSION), LEGACY_VERSION],
   capabilities: {
-    operations: { import: { canSpend: false } },
+    operations: { import: { canSpend: false }, assess: { canSpend: false } },
     origins: ["live", "mock"],
     capture: "incremental",
     scenarioDigestCovers: known(["input"]),
   },
   metrics: METRICS,
   import: importSource,
+  assess: assessSource,
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -174,6 +138,8 @@ class Reader {
   }
 }
 
+const EVALUATION_FILE = /^evaluations(?:\.reviewed-\d+)?\.jsonl$/;
+
 class SourceFiles {
   constructor(
     readonly root: string,
@@ -189,9 +155,15 @@ class SourceFiles {
     return resolve(this.root, path);
   }
 
-  /** The digest of the whole source: every file's name and content hash. */
+  /**
+   * The digest of the source's execution evidence: every file's name and content hash except the
+   * evaluation files. A review round or a rescore adds or changes those after the fact; that must not
+   * make the source look changed (an evaluation file that changes is caught as a conflict between
+   * evaluations).
+   */
   get digest() {
-    return digestJson(Object.fromEntries([...this.digests].sort(([a], [b]) => (a < b ? -1 : 1))));
+    const execution = [...this.digests].filter(([path]) => !EVALUATION_FILE.test(path));
+    return digestJson(Object.fromEntries(execution.sort(([a], [b]) => (a < b ? -1 : 1))));
   }
 }
 
@@ -797,36 +769,6 @@ async function importEvaluations(
     ...amendments.map((a) => a.judged.record),
     ...assessments,
   ];
-}
-
-/** Sums the count metrics over a population's evaluations; the pass rate is passed over total gates. */
-function populationMetrics(evaluations: readonly EvaluationRecord[]): Metric[] {
-  const sum = (name: string): number =>
-    evaluations.reduce((total, e) => {
-      const metric = e.metrics.find((m) => m.name === name);
-      return total + (metric?.value.state === "computed" ? metric.value.value : 0);
-    }, 0);
-  const passed = sum("gates_passed");
-  const total = sum("gates_total");
-  return METRICS.map((m) => {
-    const value =
-      m.name === "gates_passed"
-        ? passed
-        : m.name === "gates_total"
-          ? total
-          : m.name === "pending_review"
-            ? sum("pending_review")
-            : undefined;
-    return {
-      ...m,
-      value:
-        value !== undefined
-          ? { state: "computed" as const, value }
-          : total > 0
-            ? { state: "computed" as const, value: passed / total }
-            : { state: "uncomputable" as const, reason: "no gates were evaluated in this population" },
-    };
-  });
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -19,17 +19,36 @@ export const EXIT = {
   notFound: 8,
   /** An import finished and stored everything, but some records conflict with earlier evidence. */
   conflicts: 9,
+  /** The operation was refused, and nothing was run or stored: the project's rules, the evidence, or the adapter say no. */
+  refused: 10,
 } as const;
 
 /** A failure with a message for the person and the exit code that goes with it. */
 export class CliError extends Error {
   readonly code: number;
   readonly hint: string | undefined;
+  /** Structured facts that go beside the message in `--json` (for example the usage that was incurred). */
+  readonly details: Readonly<Record<string, unknown>> | undefined;
 
-  constructor(code: number, message: string, hint?: string, options?: ErrorOptions) {
+  constructor(
+    code: number,
+    message: string,
+    hint?: string,
+    options?: ErrorOptions & { readonly details?: Readonly<Record<string, unknown>> },
+  ) {
     super(message, options);
     this.name = "CliError";
     this.code = code;
     this.hint = hint;
+    this.details = options?.details;
   }
+}
+
+/**
+ * The error as `--json` prints it: the code, message and hint every error has, then its details.
+ * Details sit beside those three and can never replace one of them.
+ */
+export function errorEnvelope(error: CliError): { readonly error: Record<string, unknown> } {
+  const { code: _code, message: _message, hint: _hint, ...details } = error.details ?? {};
+  return { error: { code: error.code, message: error.message, hint: error.hint ?? null, ...details } };
 }

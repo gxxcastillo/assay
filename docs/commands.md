@@ -1,6 +1,6 @@
 # Commands
 
-Global options: `--config <path>`, `--store <path>`, `--json` (one JSON document on stdout; errors become a JSON object on stderr), `--help`. Option placement is free. Commands that only read (`list`, `show`, `compare`) never create or write a store.
+Global options: `--config <path>`, `--store <path>`, `--json` (one JSON document on stdout; errors become a JSON object on stderr), `--help`. Option placement is free. Commands that only read (`list`, `show`, `compare`) never create or write a store. `rescore` writes the store (and only the store).
 
 ## `assay import <source-name-or-path>`
 
@@ -48,9 +48,24 @@ Compares two assessments and prints what can and cannot be said about the pair. 
 6. **Metrics.** Each metric either side records, with its unit, direction, and aggregation. A delta appears only where both sides computed the metric under one definition (and, without per-case alignment, under one established context); otherwise it is `withheld` with the reason. An uncomputable metric is never zero.
 7. **Cases.** The cases that differ, those whose scenario identity or presence differs first, each with both sides' status, digest, repetition counts, the criteria whose results differ, and the evidence behind it: every observation and evaluation the side's tallies come from, as shortened record ids (`--json` has them in full, and every one is a record in the store). The list stops at `--cases` and says how many more there are.
 
+## `assay rescore <assessment> --label <text> --evaluator <id[@revision]>`
+
+Scores the saved outputs of an assessment again, through the project's adapter, and records the result as a **new assessment** beside the original. The original assessment and its evaluations are never changed, and nothing is written to the source files. `<assessment>` is an assessment record id as printed by `list` (or a unique prefix, as in `show`); a run is not an assessment, so name the assessment of one arm of it. The adapter is loaded as `import` loads it (see [configuration](configuration.md)) and must offer `assess` (see [adapters](adapters.md)).
+
+- `--label <text>` (required) names the new assessment and is part of its identity. `--evaluator <id>` or `<id>@<revision>` (required) is the scorer to ask the adapter for; without a revision the adapter's current one is meant. The revision follows the last `@`, except that an `@` that opens the id belongs to a scoped id: `judge@3` is id `judge`, revision `3`; `@acme/judge` is the id `@acme/judge` with no revision; `@acme/judge@3` is that id at revision 3. A scoped id must be `@scope/name`. An evaluator the adapter does not offer is refused by the adapter with its reason.
+- `--settings <json>` or `--settings @<file>` gives the scorer settings (a JSON object; a file is relative to the working directory). They are passed to the adapter and recorded on the new assessment.
+- `--authorize-spend` allows an adapter that declares it can spend money (a model-based judge) to run; `--spend-cap <usd>` passes the project's cap to it and records it, and needs `--authorize-spend`. Spending is never implied: without `--authorize-spend` a spending adapter is refused, and a cap alone authorizes nothing. An adapter that declares it cannot honor a cap is refused even when authorized.
+- A scorer that would send evidence to a hosted service is refused: the project configuration has no setting that enables a hosted destination, so none is ever enabled from the command line.
+- The time recorded as `assessedAt` is read from the clock once, by the command.
+- `--json` prints the structured outcome: the basis and the new assessment (evaluator, scorer commit and dirty state, settings), the attempt record with the gate's decision, the artifacts verified and any usage, the number of evaluations, `status` (`stored`, `already_present`, or `conflicts`) and the record counts.
+
+What it checks, in order, and refuses with every reason that applies, storing nothing: the project is not restricted; the assessment is stored; the evidence's own protocol permits a reassessment (a locked evaluation does not: its statements are quoted with where they were made); a spending or hosted adapter has the authorization and opt-in it needs; the evidence can be reassessed (the run is stored, per-case outputs were saved, no version is in conflict); every output the scorer would read is present and matches its recorded digest (each one that does not is named with its trial, its state, and why); and what the adapter returns is a new, well-formed assessment of exactly that evidence, covering every trial that was handed over (a trial it did not score is listed under the assessment's `settings.unassessed` with the reason). A saved output that is edited after it was verified is refused when the scorer reads it.
+
+The output says what was assessed, the new assessment's id, its evaluator and scorer commit (and whether the scorer's working tree was dirty), the evaluations recorded, the usage reported (calls, tokens, cost; none for a deterministic scorer), whether the rescore was newly stored, and any conflicts. Repeating the same rescore stores nothing and says "already stored", at any time: the assessment's identity and content do not depend on when it was made. The same label with a different result (other settings, say) is refused rather than stored as a second version; use another label. When `--evaluator` names a revision the clash is found before the adapter runs, so nothing is spent; without one, only after, and the refusal then prints the usage the adapter reported ("usage was incurred but nothing was stored: ...", also in `--json` as `error.usage`), as it does when the adapter's output is not a valid assessment or the store cannot take it. The result can then be compared with the original: `assay compare --baseline <original> --candidate <rescored>` flags the difference in scorer attribution.
+
 ## `assay restrict --reason <text>` and `assay unrestrict`
 
-`restrict` marks the project's evidence as access-restricted with a stated reason; `list`, `show`, and `compare` then refuse (exit 6) and print the reason. `unrestrict` lifts it. See [store](store.md).
+`restrict` marks the project's evidence as access-restricted with a stated reason; `list`, `show`, `compare`, and `rescore` then refuse (exit 6) and print the reason (`rescore` before it loads the adapter or reads any evidence). `unrestrict` lifts it. See [store](store.md).
 
 ## Exit codes
 
@@ -58,11 +73,12 @@ Compares two assessments and prints what can and cannot be said about the pair. 
 | --- | --- |
 | 0 | Success |
 | 1 | Unexpected error |
-| 2 | Usage: unknown command or option, missing argument (for `compare`, a missing side, a bad `--cases`, or a `--select` that is not a stored version of a run or an observation, or that names a record the comparison does not read, an evaluation included) |
+| 2 | Usage: unknown command or option, missing argument (for `rescore`, a missing `--label` or `--evaluator`, a malformed evaluator, settings, or cap, or `--spend-cap` without `--authorize-spend`; for `compare`, a missing side, a bad `--cases`, or a `--select` that is not a stored version of a run or an observation, or that names a record the comparison does not read, an evaluation included) |
 | 3 | Project configuration missing or invalid |
-| 4 | Adapter module not loadable, invalid, incompatible contract version, or it produced records the store refuses |
+| 4 | Adapter module not loadable, invalid, incompatible contract version, or it produced records the store refuses; for `rescore`, an adapter that offers no `assess`, whose `assess` throws, or that returns something that is not a new assessment of the evidence it was given |
 | 5 | Source unreadable: unsupported source version, or malformed |
-| 6 | Project is access-restricted (`list`, `show`, `compare`) |
+| 6 | Project is access-restricted (`list`, `show`, `compare`, `rescore`) |
 | 7 | Store unusable: unsupported schema version, not a store, belongs to another project, busy, location refused |
-| 8 | Not found: run, assessment, arm, or source; for `compare`, an assessment id that is not stored (or names a run), a `--select` id that is not stored, or no store |
-| 9 | Import completed but some records conflict with stored evidence |
+| 8 | Not found: run, assessment, arm, or source; for `compare`, an assessment id that is not stored (or names a run), a `--select` id that is not stored, or no store; for `rescore`, an assessment that is not stored (or names a run), or no store |
+| 9 | Import (or rescore) completed but some records conflict with stored evidence |
+| 10 | `rescore` refused and stored nothing: the dispatch gate said no (the evidence's protocol, a spending adapter without authorization or without a supported cap, a hosted destination), a saved output is missing or changed, the saved evidence cannot be reassessed, the label already holds a different result, or the adapter refused. Every reason is printed |

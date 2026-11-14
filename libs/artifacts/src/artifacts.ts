@@ -126,8 +126,14 @@ function classify(error: unknown): Unreadable {
   return new Unreadable("unverifiable", `could not be read${typeof code === "string" ? ` (${code})` : ""}`);
 }
 
-/** Hashes the file at a path that `locate` resolved, through one open handle. */
-async function fingerprint(path: string): Promise<{ contentDigest: Digest; size: number }> {
+/**
+ * Hashes the file at a path that `locate` resolved, through one open handle. With `collect`, the
+ * bytes read are returned too, so a caller can use exactly the bytes that were hashed.
+ */
+async function fingerprint(
+  path: string,
+  collect = false,
+): Promise<{ contentDigest: Digest; size: number; bytes?: Uint8Array }> {
   try {
     // The path has no links left in it, so refusing one at the last component only fires if it was swapped in since.
     const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -135,6 +141,7 @@ async function fingerprint(path: string): Promise<{ contentDigest: Digest; size:
       if (!(await handle.stat()).isFile())
         throw new Unreadable("unverifiable", "the locator is not a regular file");
       const hash = createHash("sha256");
+      const chunks: Uint8Array[] = [];
       let size = 0;
       // Read in a loop rather than through `createReadStream`, which in Bun keeps one descriptor open per call.
       const buffer = new Uint8Array(1 << 16);
@@ -142,9 +149,18 @@ async function fingerprint(path: string): Promise<{ contentDigest: Digest; size:
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
         if (bytesRead === 0) break;
         hash.update(buffer.subarray(0, bytesRead));
+        if (collect) chunks.push(buffer.slice(0, bytesRead));
         size += bytesRead;
       }
-      return { contentDigest: `sha256:${hash.digest("hex")}`, size };
+      const contentDigest: Digest = `sha256:${hash.digest("hex")}`;
+      if (!collect) return { contentDigest, size };
+      const bytes = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.length;
+      }
+      return { contentDigest, size, bytes };
     } finally {
       await handle.close();
     }
@@ -211,6 +227,85 @@ export async function verifyArtifact(record: ArtifactRecord, options: VerifyOpti
   return { availability: "changed", record, observed, reason: what };
 }
 
+/** An artifact could not be read as the bytes its record describes. `availability` says why. */
+export class ArtifactReadError extends Error {
+  readonly availability: "changed" | "missing" | "unverifiable";
+  readonly artifact: string;
+
+  constructor(record: ArtifactRecord, availability: "changed" | "missing" | "unverifiable", reason: string) {
+    super(`artifact ${record.scope}/${record.name} is ${availability}: ${reason}`);
+    this.name = "ArtifactReadError";
+    this.availability = availability;
+    this.artifact = `${record.scope}/${record.name}`;
+  }
+}
+
+/**
+ * Reads an artifact's bytes from under `options.root` and returns them only when they are the bytes
+ * the record describes: the digest and size are computed over the very bytes returned, so a file
+ * that changed after an earlier verification is refused here, never read as if it had not. Throws an
+ * `ArtifactReadError` for changed, missing, and unverifiable bytes.
+ */
+export async function readArtifact(record: ArtifactRecord, options: VerifyOptions): Promise<Uint8Array> {
+  let found: { contentDigest: Digest; size: number; bytes?: Uint8Array };
+  try {
+    const located = await locate(options.root, record.locator);
+    if ("outside" in located) throw new ArtifactReadError(record, "unverifiable", located.outside);
+    if ("missing" in located) throw classify({ code: "ENOENT" });
+    found = await fingerprint(located.path, true);
+  } catch (error) {
+    if (error instanceof ArtifactReadError) throw error;
+    const failure = error instanceof Unreadable ? error : classify(error);
+    throw new ArtifactReadError(record, failure.availability, failure.message);
+  }
+  if (
+    found.contentDigest !== record.contentDigest ||
+    found.size !== record.size ||
+    found.bytes === undefined
+  ) {
+    throw new ArtifactReadError(
+      record,
+      "changed",
+      found.size !== record.size
+        ? `size is ${found.size} bytes, recorded ${record.size}`
+        : "same size, different content",
+    );
+  }
+  return found.bytes;
+}
+
+/** The result of `verifyWhere`: the verification, and the root that held the verified bytes when one did. */
+export interface VerifiedAt {
+  readonly verification: Verification;
+  /** The place the bytes were found and matched; absent when no place held them. */
+  readonly root?: string;
+}
+
+/**
+ * Checks an artifact against each of the places its run was read from and reports the best answer
+ * together with the place that satisfied it. The rule for the answer is that of `verifyAtAny`.
+ */
+export async function verifyWhere(record: ArtifactRecord, roots: readonly string[]): Promise<VerifiedAt> {
+  if (roots.length === 0) {
+    return {
+      verification: {
+        availability: "unverifiable",
+        record,
+        reason: "no place the artifact was read from is known",
+      },
+    };
+  }
+  const results: Verification[] = [];
+  for (const root of roots) {
+    const result = await verifyArtifact(record, { root });
+    if (result.availability === "captured" || result.availability === "referenced") {
+      return { verification: result, root };
+    }
+    results.push(result);
+  }
+  return { verification: results.find((r) => r.availability !== "missing") ?? (results[0] as Verification) };
+}
+
 /**
  * Checks an artifact against each of the places its run was read from and reports the best answer:
  * the first place where the bytes are there and match; failing that, the first place where something
@@ -219,14 +314,5 @@ export async function verifyArtifact(record: ArtifactRecord, options: VerifyOpti
  * place is not reported as lost because another place was cleaned up.
  */
 export async function verifyAtAny(record: ArtifactRecord, roots: readonly string[]): Promise<Verification> {
-  if (roots.length === 0) {
-    return { availability: "unverifiable", record, reason: "no place the artifact was read from is known" };
-  }
-  const results: Verification[] = [];
-  for (const root of roots) {
-    const result = await verifyArtifact(record, { root });
-    if (result.availability === "captured" || result.availability === "referenced") return result;
-    results.push(result);
-  }
-  return results.find((r) => r.availability !== "missing") ?? (results[0] as Verification);
+  return (await verifyWhere(record, roots)).verification;
 }

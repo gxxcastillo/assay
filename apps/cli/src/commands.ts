@@ -1,3 +1,4 @@
+import { rescore } from "@assay/assess";
 import { SelectionNotReadError, compare } from "@assay/compare";
 import {
   emptyListing,
@@ -7,15 +8,18 @@ import {
   resolveSubject,
   summarizeImport,
 } from "@assay/inspect";
-import type { RecordId } from "@assay/records";
+import type { AssessmentRecord, Json, RecordId } from "@assay/records";
 import { openExistingStore, openStore } from "@assay/store";
 import type { Selection, Store } from "@assay/store";
 import { CliError, EXIT } from "./errors";
 import { DEFAULT_CASES, formatComparison } from "./format-compare";
 import { formatAssessment, formatImport, formatListing, formatRun } from "./format";
+import { formatRescore } from "./format-rescore";
+import type { RescoreView, ScorerView } from "./format-rescore";
 import type { Io } from "./io";
 import { loadAdapter, loadProject, sourceLocation, storePathFor } from "./project";
 import type { Project } from "./project";
+import { guardAssess, parseEvaluator, parseSettings, parseSpend } from "./rescore-options";
 
 // One function per command. Each reads its options, finds the project, calls the libraries, and
 // prints. The rules (identity, conflicts, access, verification, counting) are all in the libraries.
@@ -33,6 +37,11 @@ export interface Options {
   readonly candidate: string | undefined;
   readonly select: readonly string[];
   readonly cases: string | undefined;
+  readonly label: string | undefined;
+  readonly evaluator: string | undefined;
+  readonly settings: string | undefined;
+  readonly authorizeSpend: boolean;
+  readonly spendCap: string | undefined;
 }
 
 const printJson = (io: Io, value: unknown): void => io.stdout(`${JSON.stringify(value, null, 2)}\n`);
@@ -246,6 +255,102 @@ export async function compareCommand(io: Io, options: Options): Promise<number> 
     if (options.json) printJson(io, report);
     else io.stdout(formatComparison(report, { cases: limit }));
     return 0;
+  } finally {
+    store.close();
+  }
+}
+
+/** What the stored assessment says about its scorer's working tree, under `settings.scorer`. */
+function scorerView(record: AssessmentRecord): ScorerView {
+  const settings = record.settings;
+  const scorer =
+    typeof settings === "object" && settings !== null && !Array.isArray(settings)
+      ? settings.scorer
+      : undefined;
+  const object = typeof scorer === "object" && scorer !== null && !Array.isArray(scorer) ? scorer : {};
+  return {
+    commit: typeof object.commit === "string" ? object.commit : null,
+    dirty: typeof object.dirty === "boolean" ? object.dirty : null,
+    changedPaths: Array.isArray(object.changedPaths)
+      ? object.changedPaths.filter((p): p is string => typeof p === "string")
+      : [],
+  };
+}
+
+export async function rescoreCommand(io: Io, options: Options, assessment: string): Promise<number> {
+  // Everything that can be wrong with the command line is settled before the project or the store is read.
+  if (options.label === undefined || options.label.trim() === "") {
+    throw new CliError(
+      EXIT.usage,
+      "rescore needs a label for the new assessment: --label <text>",
+      "the label is part of the new assessment's identity; the same label with the same result is a no-op",
+    );
+  }
+  if (options.evaluator === undefined) {
+    throw new CliError(
+      EXIT.usage,
+      "rescore needs the scorer to ask the adapter for: --evaluator <id> or <id>@<revision>",
+    );
+  }
+  const evaluator = parseEvaluator(options.evaluator);
+  const settings = parseSettings(io, options.settings);
+  const spend = parseSpend(options.authorizeSpend, options.spendCap);
+
+  const ctx = context(io, options);
+  const store = openExisting(ctx);
+  if (store === undefined) {
+    throw new CliError(
+      EXIT.notFound,
+      `nothing to rescore: project ${ctx.project.config.project} has no store at ${ctx.storePath}`,
+      "import a source first with `assay import`",
+    );
+  }
+  try {
+    // A restricted project is refused before the adapter module is loaded or any evidence is read.
+    store.requireAccess("assess");
+    const subject = resolveSubject(store, assessment);
+    if (subject.kind !== "assessment") {
+      throw new CliError(
+        EXIT.notFound,
+        `${JSON.stringify(assessment)} names a run, not an assessment`,
+        "name the assessment to rescore by its record id as printed by `assay list`",
+      );
+    }
+    const adapter = await loadAdapter(ctx.project);
+    // The clock is read here and nowhere else; the library takes the time as given. No hosted
+    // destination is passed as enabled: the configuration has no setting for one.
+    const assessedAt = io.now().toISOString();
+    const outcome = await rescore(store, guardAssess(adapter), {
+      assessment: subject.id,
+      label: options.label,
+      assessedAt,
+      evaluator,
+      settings,
+      ...(spend === undefined ? {} : { spend }),
+    });
+
+    const made = store.getVersion(outcome.assessment)?.record as AssessmentRecord;
+    const records = summarizeImport(outcome.report);
+    const view: RescoreView = {
+      project: store.project,
+      store: store.path,
+      adapter: { name: adapter.name, version: adapter.version, system: adapter.system },
+      assessedAt,
+      basis: inspectAssessment(store, outcome.basis).assessment,
+      assessment: {
+        ...inspectAssessment(store, outcome.assessment).assessment,
+        scorer: scorerView(made),
+        settings: made.settings as Json,
+      },
+      attempt: outcome.attempt,
+      operation: outcome.operation,
+      evaluations: outcome.evaluations,
+      status: records.conflicts > 0 ? "conflicts" : records.stored === 0 ? "already_present" : "stored",
+      records,
+    };
+    if (options.json) printJson(io, view);
+    else io.stdout(formatRescore(view));
+    return records.conflicts > 0 ? EXIT.conflicts : 0;
   } finally {
     store.close();
   }

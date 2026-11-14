@@ -1,5 +1,6 @@
 // Public surface of @assay/adapter-contract. Types, one constant, and a few small pure functions; it
-// imports only types from @assay/records, so a consuming repository takes on no runtime weight.
+// imports from @assay/records (which has no dependencies), so a consuming repository takes on no
+// database, store, or file access.
 
 export {
   CONTRACT_VERSION,
@@ -16,13 +17,26 @@ export {
 export type {
   Adapter,
   AdapterCapabilities,
+  AssessDeclaration,
   DigestCoverage,
   ImportOutput,
   ImportRequest,
   MetricDeclaration,
   OperationDeclaration,
+  OperationDestination,
   OperationName,
 } from "./adapter";
+export { AssessRefusedError, assessCoverageProblems, isAssessRefused, parseAssessOutput } from "./assess";
+export type {
+  AssessOutput,
+  AssessRequest,
+  AssessUsage,
+  AssessedOutput,
+  AssessedTrial,
+  EvaluatorReference,
+  ParsedAssessOutput,
+  ScorerState,
+} from "./assess";
 export { CONFIG_VERSION, ProjectConfigError, parseProjectConfig, validateProjectConfig } from "./config";
 export type {
   AdapterModuleReference,

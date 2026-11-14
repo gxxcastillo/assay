@@ -11,6 +11,11 @@ export const REFERENCE_MODULE = join(import.meta.dir, "reference-adapter.ts");
 export const FACTORY_MODULE = join(import.meta.dir, "factory-adapter.ts");
 export const FUTURE_CONTRACT_MODULE = join(import.meta.dir, "future-contract-adapter.ts");
 export const DAMAGED_MODULE = join(import.meta.dir, "damaged-adapter.ts");
+export const JUDGE_MODULE = join(import.meta.dir, "judge-adapter.ts");
+export const RACING_MODULE = join(import.meta.dir, "racing-adapter.ts");
+export const FAILING_ASSESS_MODULE = join(import.meta.dir, "assess-failing-adapter.ts");
+export const CLASS_MODULE = join(import.meta.dir, "class-adapter.ts");
+export const FROZEN_MODULE = join(import.meta.dir, "frozen-adapter.ts");
 
 /** The time every import in these tests happens, so nothing in the output depends on the clock. */
 export const NOW = "2030-06-01T00:00:00.000Z";

@@ -4,7 +4,7 @@ Assay is a proposed shared evaluation tool for recording evidence, assessing res
 
 The initial use cases come from Sobremesa's agent evaluations and Pho's vision and photo-workflow evaluations. Ossa is a prospective consumer. Each project continues to define what it evaluates and what better means.
 
-**Status:** specification draft, plus a working record-and-inspect core exercised on invented fixtures: records, a local SQLite store, artifact verification, the adapter contract with a conformance suite and a reference adapter, a comparison library (counts, overlap, coverage, and comparability flags, with no improvement or regression labels unless a project supplies a policy to the library), and a CLI with `import`, `list`, `show`, `compare`, `restrict`, and `unrestrict`. No adapter for a real project exists yet; `rescore`, `run`, and export are not implemented. The backend decision is made: a small custom library and CLI with its own local store, with adapters living in each consuming project (see [decisions](spec/decisions.md)). The design does not select an existing project's framework as its foundation.
+**Status:** specification draft, plus a working record-and-inspect core exercised on invented fixtures: records, a local SQLite store, artifact verification, the adapter contract with a conformance suite and a reference adapter, a comparison library (counts, overlap, coverage, and comparability flags, with no improvement or regression labels unless a project supplies a policy to the library), a reassessment library (`rescore` of saved outputs through an adapter, behind a dispatch gate, recorded as a new assessment beside the original), and a CLI with `import`, `list`, `show`, `compare`, `rescore`, `restrict`, and `unrestrict`. No adapter for a real project exists yet; `run` and export are not implemented. The backend decision is made: a small custom library and CLI with its own local store, with adapters living in each consuming project (see [decisions](spec/decisions.md)). The design does not select an existing project's framework as its foundation.
 
 Start with the [draft specification](spec/README.md).
 
@@ -23,5 +23,5 @@ The [user documentation](docs/README.md) covers the project configuration, the c
 ## Layout
 
 - `apps/cli`: the `assay` command (argument parsing, wiring, output; no domain logic).
-- `libs/`: records, store, artifacts, adapter contract, inspect (the read side), compare, and testing (conformance suite, reference adapter, synthetic fixtures). Apps import libs; libs never import apps.
+- `libs/`: records, store, artifacts, adapter contract, inspect (the read side), compare, assess (reassessment), and testing (conformance suite, reference adapter, synthetic fixtures). Apps import libs; libs never import apps.
 - `spec/`: the draft specification.

@@ -1,6 +1,6 @@
 import type { Digest } from "./canonical";
 import { DIGEST_PATTERN } from "./canonical";
-import type { Infer, Schema } from "./check";
+import type { Infer, Issue, Schema } from "./check";
 import {
   arr,
   bool,
@@ -205,6 +205,49 @@ export type Evaluator = Infer<typeof evaluator>;
 // Record kinds
 // ---------------------------------------------------------------------------------------------
 
+const operationUsage = obj({
+  calls: int(0),
+  inputTokens: optional(int(0)),
+  outputTokens: optional(int(0)),
+  cost,
+});
+/** What a model-based operation used, as the adapter reports it. Unknown cost is its own case, never zero. */
+export type OperationUsage = Infer<typeof operationUsage>;
+
+/**
+ * Problems with a value that should be an operation's usage, by the same rules the attempt record
+ * applies to `operation.usage`; empty when it is one. Paths are relative to the usage.
+ */
+export function operationUsageProblems(value: unknown): string[] {
+  const issues: Issue[] = [];
+  operationUsage.check(value, "", issues);
+  return issues.map((issue) => `${issue.path === "" ? "(usage)" : issue.path}: ${issue.message}`);
+}
+
+/**
+ * What Assay recorded about an operation it dispatched (a reassessment), beyond importing a file:
+ * the operation, the assessment it started from, that the dispatch gate allowed it and on what
+ * grounds, the output artifacts it verified before the scorer read them, and any usage. Only allowed
+ * dispatches leave a record; a refusal stores nothing.
+ */
+const operationAttempt = obj({
+  /** `assess`: an adapter's scorer ran over saved outputs. `record`: records computed elsewhere were recorded. */
+  name: oneOf(["assess", "record"]),
+  basis: ref("assessment"),
+  decision: literal("allowed"),
+  destination: variants("kind", {
+    local: obj({ kind: literal("local") }),
+    hosted: obj({ kind: literal("hosted"), name: str(), optedIn: literal(true) }),
+  }),
+  spend: variants("state", {
+    not_required: obj({ state: literal("not_required") }),
+    authorized: obj({ state: literal("authorized"), control: literal("supported"), capUsd: optional(usd) }),
+  }),
+  artifacts: arr(ref("artifact")),
+  usage: optional(operationUsage),
+});
+export type OperationAttempt = Infer<typeof operationAttempt>;
+
 /**
  * The imported unit as the source system names it. `sourceId` and `contentDigest` are its logical
  * identity and content; `locator` (where it was physically read) and `attempt` (who imported it and
@@ -221,6 +264,8 @@ const sourceSchema = obj({
   attempt: obj({
     importedAt: timestamp,
     adapter: obj({ name: str(), version: str() }),
+    /** Present on the source record of a reassessment; an import has none. */
+    operation: optional(operationAttempt),
   }),
 });
 export type SourceRecord = Infer<typeof sourceSchema>;

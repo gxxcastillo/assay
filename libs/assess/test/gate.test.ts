@@ -10,8 +10,17 @@ import {
   syntheticJudgeAdapter,
 } from "@assay/testing";
 import { useWorkspace } from "@assay/testing/workspace";
-import { DispatchRefusedError, rescore } from "../src/index";
-import { counting, importRun, lockedTransform, rescoreRequest } from "./support";
+import { readFileSync } from "node:fs";
+import {
+  AssessNotOfferedError,
+  BasisNotFoundError,
+  DispatchRefusedError,
+  InvalidAssessmentRequestError,
+  recordAssessment,
+  requireRescorePermitted,
+  rescore,
+} from "../src/index";
+import { counting, importOnly, importRun, lockedTransform, rescoreRequest } from "./support";
 
 // The shared dispatch gate in front of every reassessment: permission always, destination opt-in only
 // for hosted transmission, spend authorization and a supported spend control only for an operation that
@@ -363,5 +372,143 @@ describe("all the reasons that apply are reported together", () => {
     ]);
     expect(error.protocolRefused).toBe(true);
     expect(error.message.split("; ").length).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe("an adapter that offers no assess, and the protocol that is stated anyway", () => {
+  const STATED = "held-out truth was opened once with one frozen rule";
+  const REAL_REASON =
+    "held-out truth was opened once with one frozen rule; a generic rescore would be a further look at it";
+  const bytes = (path: string) => readFileSync(path);
+
+  test("a locked evaluation is refused for its protocol, not for the adapter's lack of assess, and nothing is stored", async () => {
+    const store = workspace.open();
+    const locked = lockedEvaluation();
+    store.importRecords(locked.records);
+    const before = bytes(store.path);
+    const counts = store.listAssessments().length;
+
+    const error = await refused(
+      rescore(store, importOnly(referenceAdapter), rescoreRequest(locked.candidate)),
+    );
+
+    expect(error).not.toBeInstanceOf(AssessNotOfferedError);
+    expect(error.protocolRefused).toBe(true);
+    expect(error.restricted).toBe(false);
+    expect(checksOf(error)).toEqual(["permission"]);
+    expect(error.message).toContain(REAL_REASON);
+    expect(error.denial.protocol.map((s) => s.where)).toEqual([
+      "the assessment's settings.protocol",
+      "the run's configuration.protocol",
+      "the run's locked_evaluation_protocol warning",
+    ]);
+    expect(bytes(store.path).equals(before)).toBe(true);
+    expect(store.listAssessments()).toHaveLength(counts);
+  });
+
+  test("the same evidence is refused the same way by an adapter that does offer assess, and no scorer runs", async () => {
+    const store = workspace.open();
+    const locked = lockedEvaluation();
+    store.importRecords(locked.records);
+    const counted = counting(referenceAdapter);
+    const withAssess = await refused(rescore(store, counted.adapter, rescoreRequest(locked.candidate)));
+    const without = await refused(
+      rescore(store, importOnly(referenceAdapter), rescoreRequest(locked.candidate)),
+    );
+    expect(counted.calls()).toBe(0);
+    expect(without.message).toBe(withAssess.message);
+    expect(without.denial).toEqual(withAssess.denial);
+  });
+
+  test("a run imported with a locked statement on its assessment alone is refused for it too", async () => {
+    const { store, original } = await setup(lockedTransform);
+    const error = await refused(rescore(store, importOnly(referenceAdapter), rescoreRequest(original)));
+    expect(error.protocolRefused).toBe(true);
+    expect(error.message).toContain(STATED);
+  });
+
+  test("a basis that states no protocol is still the adapter's lack of assess", async () => {
+    const { store, original } = await setup();
+    const before = bytes(store.path);
+    await expect(
+      rescore(store, importOnly(referenceAdapter), rescoreRequest(original)),
+    ).rejects.toBeInstanceOf(AssessNotOfferedError);
+    expect(bytes(store.path).equals(before)).toBe(true);
+  });
+
+  test("a protocol that permits a rescore leaves the adapter's lack of assess as the reason", async () => {
+    const { store, original } = await setup((records) =>
+      records.map((r) =>
+        r.kind === "assessment" ? { ...r, settings: { protocol: { generic_rescore: "permitted" } } } : r,
+      ),
+    );
+    await expect(
+      rescore(store, importOnly(referenceAdapter), rescoreRequest(original)),
+    ).rejects.toBeInstanceOf(AssessNotOfferedError);
+  });
+
+  test("a malformed request is reported as one by an adapter with no assess, before anything is read", async () => {
+    const { store, original } = await setup();
+    const locked = lockedEvaluation();
+    store.importRecords(locked.records);
+    const bad = [
+      rescoreRequest(original, { label: " " }),
+      rescoreRequest(locked.candidate, { label: " " }),
+      rescoreRequest(undefined as never),
+      rescoreRequest(original, { assessedAt: "yesterday" }),
+    ];
+    for (const request of bad) {
+      await expect(rescore(store, importOnly(referenceAdapter), request)).rejects.toBeInstanceOf(
+        InvalidAssessmentRequestError,
+      );
+    }
+  });
+
+  test("an assessment that is not stored is still not found, whatever the adapter offers", async () => {
+    const { store } = await setup();
+    const missing = rescoreRequest(`assessment:sha256:${"0".repeat(64)}` as never);
+    await expect(rescore(store, importOnly(referenceAdapter), missing)).rejects.toBeInstanceOf(
+      BasisNotFoundError,
+    );
+  });
+
+  test("a restricted project is refused for the restriction before the evidence is read, and the protocol is not yet known", async () => {
+    const store = workspace.open();
+    const locked = lockedEvaluation();
+    store.importRecords(locked.records);
+    store.restrict("held for a privacy review");
+    const error = await refused(
+      rescore(store, importOnly(referenceAdapter), rescoreRequest(locked.candidate)),
+    );
+    expect(error.restricted).toBe(true);
+    expect(error.protocolRefused).toBe(false);
+    expect(error.refusals[0]?.reason).toContain("held for a privacy review");
+  });
+
+  test("requireRescorePermitted says the same without any adapter, and returns quietly when nothing forbids", async () => {
+    const store = workspace.open();
+    const locked = lockedEvaluation();
+    store.importRecords(locked.records);
+    try {
+      requireRescorePermitted(store, { assessment: locked.candidate });
+      throw new Error("expected a refusal");
+    } catch (error) {
+      expect(error).toBeInstanceOf(DispatchRefusedError);
+      expect((error as DispatchRefusedError).message).toContain(REAL_REASON);
+    }
+    expect(() =>
+      requireRescorePermitted(store, { assessment: `assessment:sha256:${"0".repeat(64)}` as never }),
+    ).toThrow(BasisNotFoundError);
+  });
+
+  test("recording an assessment of a locked evaluation is refused for the protocol too", async () => {
+    const store = workspace.open();
+    const locked = lockedEvaluation();
+    store.importRecords(locked.records);
+    const error = await refused(
+      recordAssessment(store, referenceAdapter, { ...rescoreRequest(locked.candidate), records: [] }),
+    );
+    expect(error.protocolRefused).toBe(true);
+    expect(error.operation).toBe("recordAssessment");
   });
 });

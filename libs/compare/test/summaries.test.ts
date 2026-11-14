@@ -187,6 +187,53 @@ describe("a summaries-only source", () => {
   });
 });
 
+describe("rows that differ in exactly one stated part of their context", () => {
+  // Each part a comparison row states (the fixture revision, the manifest digest, the prompt version,
+  // the provider) is enough alone: the sides are flagged incomparable and no metric is compared.
+  test.each([
+    ["fixture revision", { revision: 4 }, "expectation_version_differs"],
+    ["manifest digest", { manifest_digest: "e".repeat(64) }, "expectation_version_differs"],
+    ["prompt version", { prompt_version: "prompt-v2" }, "context_differs"],
+    ["provider", { provider_id: "provider-b" }, "context_differs"],
+  ] as const)("a different %s is incomparable, with the metrics withheld", (_part, context, code) => {
+    const store = workspace.open();
+    const a = summaryComparisonRow({ sequence: 1 });
+    const b = summaryComparisonRow({ sequence: 2, context });
+    store.importRecords([...a.records, ...b.records]);
+    const report = compare(store, a.assessment, b.assessment, { policy: rowPolicy });
+
+    expect(report.comparability.status).toBe("incomparable");
+    expect(flagCodes(report)).toContain(code);
+    expect(report.alignment.state).toBe("unavailable");
+    expect(report.metrics.length).toBeGreaterThan(0);
+    for (const m of report.metrics) expect(m).toMatchObject({ state: "withheld", delta: null, label: null });
+  });
+
+  // Two rows that name the same source run id (one run compared again, under another context) are two
+  // stored rows with their own run keys. Compare knows nothing of the source's run id, so it neither
+  // joins them as one run nor says they are one execution measured twice; what it does say is that the
+  // contexts differ, and it withholds the metrics. The source's run id is in each run's configuration
+  // only (it is not shown by the CLI's text report).
+  test("rows that share the source's run id but differ in context are still incomparable, as two rows", () => {
+    const store = workspace.open();
+    const a = summaryComparisonRow({ sequence: 1, sourceRunId: "source-run-9" });
+    const b = summaryComparisonRow({
+      sequence: 2,
+      sourceRunId: "source-run-9",
+      context: { prompt_version: "prompt-v2" },
+    });
+    store.importRecords([...a.records, ...b.records]);
+    const report = compare(store, a.assessment, b.assessment);
+
+    expect(report.baseline.run.id).not.toBe(report.candidate.run.id);
+    expect(report.comparability.status).toBe("incomparable");
+    expect(flagsOf(report, "context_differs")[0]?.details).toMatchObject({ keys: ["prompt_version"] });
+    expect(report.metrics.every((m) => m.state === "withheld")).toBe(true);
+    // Nothing in the flags claims a second execution, a rerun, or a shared one.
+    expect(JSON.stringify(report.comparability)).not.toMatch(/re-?run|second execution|same run/i);
+  });
+});
+
 describe("a locked evaluation", () => {
   test("compares its arms under their shared protocol and carries the protocol's warning", () => {
     const store = workspace.open();

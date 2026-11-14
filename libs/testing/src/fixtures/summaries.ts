@@ -198,7 +198,9 @@ const PROTOCOL = {
 /**
  * A locked evaluation: one run with two arms (`candidate` and `set-v1`), no dataset, a protocol that
  * refuses a generic rescore stated in each assessment's `settings.protocol` and as a run warning, and
- * aggregate metrics only.
+ * aggregate metrics only. The protocol and the warning are shaped as Pho's adapter writes them
+ * (`settings.protocol.{kind, generic_rescore, refusal_reason}`; the warning `locked_evaluation_protocol`
+ * with `details.generic_rescore`), so a rescore of it is refused with the stated reason.
  */
 export function lockedEvaluation(options: LockedEvaluationOptions = {}): LockedEvaluation {
   const key: RunKey = {
@@ -227,7 +229,11 @@ export function lockedEvaluation(options: LockedEvaluationOptions = {}): LockedE
     dataset: missing("the results name no fixture set or manifest digest"),
     scenarioDigestCovers: missing("the results have no per-case scenario digests"),
     warnings: [
-      { code: "locked_evaluation_protocol", message: PROTOCOL.refusal_reason },
+      {
+        code: "locked_evaluation_protocol",
+        message: PROTOCOL.refusal_reason,
+        details: { generic_rescore: "refused", protocol: "locked_evaluation" },
+      },
       { code: "per_case_data_unavailable", message: "the results keep aggregate results only" },
     ],
   };

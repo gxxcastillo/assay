@@ -1,4 +1,4 @@
-import { rescore } from "@assay/assess";
+import { BasisNotFoundError, DispatchRefusedError, requireRescorePermitted, rescore } from "@assay/assess";
 import { SelectionNotReadError, compare } from "@assay/compare";
 import {
   emptyListing,
@@ -277,6 +277,29 @@ function scorerView(record: AssessmentRecord): ScorerView {
   };
 }
 
+/**
+ * What to report when the adapter could not be loaded. The evidence's protocol is still read first: a
+ * protocol that forbids a generic rescore is the stronger fact, and the person should learn it rather
+ * than a fault in the adapter module that fixing would not have let the rescore through. That holds
+ * for every kind of load failure (not found, would not load, invalid, incompatible), so it is not
+ * narrowed by what failed. Only a refusal (`DispatchRefusedError`) or an assessment that is not stored
+ * (`BasisNotFoundError`) replaces the load failure; anything else that goes wrong while looking (a
+ * store that cannot be read, say) says nothing about the evidence, so the load failure, which is what
+ * the person asked about, is reported as it was.
+ */
+export function loadFailureOrRefusal(
+  store: Store,
+  assessment: RecordId<"assessment">,
+  loadFailure: unknown,
+): unknown {
+  try {
+    requireRescorePermitted(store, { assessment });
+  } catch (refusal) {
+    if (refusal instanceof DispatchRefusedError || refusal instanceof BasisNotFoundError) return refusal;
+  }
+  return loadFailure;
+}
+
 export async function rescoreCommand(io: Io, options: Options, assessment: string): Promise<number> {
   // Everything that can be wrong with the command line is settled before the project or the store is read.
   if (options.label === undefined || options.label.trim() === "") {
@@ -316,7 +339,14 @@ export async function rescoreCommand(io: Io, options: Options, assessment: strin
         "name the assessment to rescore by its record id as printed by `assay list`",
       );
     }
-    const adapter = await loadAdapter(ctx.project);
+    // The adapter is loaded before the library judges the protocol, because the gate reports every
+    // reason together, including those that depend on what the adapter declares.
+    let adapter: Awaited<ReturnType<typeof loadAdapter>>;
+    try {
+      adapter = await loadAdapter(ctx.project);
+    } catch (loadFailure) {
+      throw loadFailureOrRefusal(store, subject.id, loadFailure);
+    }
     // The clock is read here and nowhere else; the library takes the time as given. No hosted
     // destination is passed as enabled: the configuration has no setting for one.
     const assessedAt = io.now().toISOString();

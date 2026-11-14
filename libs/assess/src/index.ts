@@ -15,5 +15,5 @@ export {
 export type { ArtifactProblem, PermissionDenial } from "./errors";
 export { protocolPermission, protocolStatements } from "./protocol";
 export type { ProtocolStatement } from "./protocol";
-export { recordAssessment, rescore } from "./rescore";
+export { recordAssessment, requireRescorePermitted, rescore } from "./rescore";
 export type { AssessmentOutcome, RecordAssessmentRequest, RescoreRequest, SpendAuthorization } from "./types";

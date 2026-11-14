@@ -14,6 +14,7 @@ export const DAMAGED_MODULE = join(import.meta.dir, "damaged-adapter.ts");
 export const JUDGE_MODULE = join(import.meta.dir, "judge-adapter.ts");
 export const RACING_MODULE = join(import.meta.dir, "racing-adapter.ts");
 export const FAILING_ASSESS_MODULE = join(import.meta.dir, "assess-failing-adapter.ts");
+export const COUNTING_MODULE = join(import.meta.dir, "counting-adapter.ts");
 export const CLASS_MODULE = join(import.meta.dir, "class-adapter.ts");
 export const FROZEN_MODULE = join(import.meta.dir, "frozen-adapter.ts");
 

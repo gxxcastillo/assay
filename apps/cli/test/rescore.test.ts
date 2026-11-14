@@ -1,4 +1,4 @@
-import { appendFileSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, relative } from "node:path";
 import { describe, expect, test } from "bun:test";
@@ -6,19 +6,24 @@ import type { ComparisonReport } from "@assay/compare";
 import type { ProjectListing } from "@assay/inspect";
 import type { AnyRecord } from "@assay/records";
 import { openStore } from "@assay/store";
+import type { Store } from "@assay/store";
 import {
   REFERENCE_SCORER_COMMIT,
   SYNTHETIC_MODEL,
   SYNTHETIC_RATE_USD,
   importFromAdapter,
+  lockedEvaluation,
   referenceAdapter,
   writeFrameworkRun,
 } from "@assay/testing";
+import { loadFailureOrRefusal } from "../src/commands";
 import { main } from "../src/main";
 import {
   CLASS_MODULE,
+  COUNTING_MODULE,
   FAILING_ASSESS_MODULE,
   FROZEN_MODULE,
+  FUTURE_CONTRACT_MODULE,
   JUDGE_MODULE,
   NOW,
   RACING_MODULE,
@@ -525,6 +530,160 @@ describe("a project's own protocol", () => {
     );
     expect(result.stderr).toContain("nothing was run or stored");
     expect((await listing(project)).counts).toEqual(counts);
+  });
+});
+
+describe("a locked evaluation, whatever the adapter offers", () => {
+  // Shaped as Pho's adapter writes it: settings.protocol on each assessment, the same in the run's
+  // configuration, and the run warning locked_evaluation_protocol. Pho's adapter is import-only.
+  const REASON =
+    "held-out truth was opened once with one frozen rule; a generic rescore would be a further look at it";
+  const NOT_OFFERED = {
+    module: FAILING_ASSESS_MODULE,
+    export: "createAdapter",
+    options: { fault: "not-offered" },
+  };
+
+  function lockedProject() {
+    const project = cli.create();
+    const locked = lockedEvaluation();
+    const store = openStore({ project: "demo", path: project.storePath });
+    try {
+      store.importRecords(locked.records);
+    } finally {
+      store.close();
+    }
+    return { project, id: locked.candidate as string };
+  }
+
+  const storeBytes = (project: TestProject) => readFileSync(project.storePath);
+
+  test("an import-only adapter is refused for the protocol (exit 10), quoting where and why, not for offering no assess", async () => {
+    const { project, id } = lockedProject();
+    project.writeConfig({ adapter: NOT_OFFERED });
+    const before = storeBytes(project);
+
+    const result = await project.cli(rescoreArgs(id));
+
+    expect(result.code).toBe(10);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toStartWith("assay: rescore refused, 1 reason:\n");
+    expect(result.stderr).not.toContain("does not offer assess");
+    expect(result.stderr).toContain("the protocol forbids reassessing this evidence");
+    expect(result.stderr).toContain(`stated in the assessment's settings.protocol: ${REASON}`);
+    expect(result.stderr).toContain(`stated in the run's locked_evaluation_protocol warning: ${REASON}`);
+    expect(result.stderr).toContain("nothing was run or stored");
+    expect(storeBytes(project).equals(before)).toBe(true);
+    expect((await listing(project)).assessments).toHaveLength(2);
+  });
+
+  test("an adapter that offers assess is refused with the same statements, and its scorer never runs", async () => {
+    const { project, id } = lockedProject();
+    const log = join(project.dir, "assess-calls.log");
+    project.writeConfig({ adapter: { module: COUNTING_MODULE, export: "createAdapter", options: { log } } });
+    const withAssess = await project.cli(rescoreArgs(id));
+    project.writeConfig({ adapter: NOT_OFFERED });
+    const importOnly = await project.cli(rescoreArgs(id));
+    expect(withAssess.code).toBe(10);
+    expect(importOnly.code).toBe(10);
+    expect(importOnly.stderr).toBe(withAssess.stderr);
+    expect(existsSync(log)).toBe(false);
+  });
+
+  test("the counting adapter does run the scorer when the evidence allows a rescore", async () => {
+    const project = cli.create();
+    const { original } = await imported(project);
+    const log = join(project.dir, "assess-calls.log");
+    project.writeConfig({ adapter: { module: COUNTING_MODULE, export: "createAdapter", options: { log } } });
+    expect((await project.cli(rescoreArgs(original))).code).toBe(0);
+    expect(readFileSync(log, "utf8")).toBe("assess\n");
+  });
+
+  test("an adapter module that cannot be loaded does not hide the protocol; the refusal is the protocol's (exit 10)", async () => {
+    const { project, id } = lockedProject();
+    project.writeConfig({ adapter: { module: "./nowhere.ts" } });
+    const before = storeBytes(project);
+
+    const result = await project.cli(rescoreArgs(id));
+
+    expect(result.code).toBe(10);
+    expect(result.stderr).toContain(`stated in the assessment's settings.protocol: ${REASON}`);
+    expect(result.stderr).not.toContain("cannot find the adapter module");
+    expect(storeBytes(project).equals(before)).toBe(true);
+
+    const json = await project.cli(rescoreArgs(id, "--json"));
+    expect(json.code).toBe(10);
+    expect(JSON.stringify(JSON.parse(json.stderr))).toContain(REASON);
+  });
+
+  test("an invalid adapter module does not hide the protocol of a locked basis (exit 10), and is exit 4 for an unlocked one", async () => {
+    const { project, id } = lockedProject();
+    project.writeConfig({ adapter: { module: FUTURE_CONTRACT_MODULE } });
+    const locked = await project.cli(rescoreArgs(id));
+    expect(locked.code).toBe(10);
+    expect(locked.stderr).toContain(`stated in the assessment's settings.protocol: ${REASON}`);
+
+    const open = cli.create();
+    const { original } = await imported(open);
+    open.writeConfig({ adapter: { module: FUTURE_CONTRACT_MODULE } });
+    const unlocked = await open.cli(rescoreArgs(original));
+    expect(unlocked.code).toBe(4);
+    expect(unlocked.stderr).toContain("contract");
+  });
+
+  test("a failure while looking at the evidence leaves the adapter's load failure to be reported", () => {
+    const loadFailure = new Error("the adapter module is not loadable");
+    const unreadable = {
+      checkAccess() {
+        throw new Error("the store cannot be read");
+      },
+    } as unknown as Store;
+    expect(
+      loadFailureOrRefusal(unreadable, `assessment:sha256:${"0".repeat(64)}` as never, loadFailure),
+    ).toBe(loadFailure);
+  });
+
+  test("an evidence that states no protocol still reports the adapter's own fault: exit 4 for no assess, and for a module that cannot be loaded", async () => {
+    const project = cli.create();
+    const { original } = await imported(project);
+    project.writeConfig({ adapter: NOT_OFFERED });
+    const notOffered = await project.cli(rescoreArgs(original));
+    expect(notOffered.code).toBe(4);
+    expect(notOffered.stderr).toContain("does not offer assess");
+
+    project.writeConfig({ adapter: { module: "./nowhere.ts" } });
+    const unloadable = await project.cli(rescoreArgs(original));
+    expect(unloadable.code).toBe(4);
+    expect(unloadable.stderr).toContain("cannot find the adapter module");
+  });
+
+  test("an assessment that is not stored is exit 8 whatever the adapter, and a restricted project is exit 6 first", async () => {
+    const { project, id } = lockedProject();
+    const unknown = `assessment:sha256:${"0".repeat(64)}`;
+    for (const adapter of [NOT_OFFERED, { module: "./nowhere.ts" }]) {
+      project.writeConfig({ adapter });
+      const result = await project.cli(rescoreArgs(unknown));
+      expect(result.code).toBe(8);
+    }
+    expect((await project.cli(["restrict", "--reason", "contains a private cohort"])).code).toBe(0);
+    const before = storeBytes(project);
+    for (const adapter of [NOT_OFFERED, { module: "./nowhere.ts" }]) {
+      project.writeConfig({ adapter });
+      const result = await project.cli(rescoreArgs(id));
+      expect(result.code).toBe(6);
+      expect(result.stderr).toContain("contains a private cohort");
+    }
+    expect(storeBytes(project).equals(before)).toBe(true);
+  });
+
+  test("a restricted project and an unknown assessment together are exit 6: access is judged before the lookup", async () => {
+    const { project } = lockedProject();
+    expect((await project.cli(["restrict", "--reason", "contains a private cohort"])).code).toBe(0);
+    const before = storeBytes(project);
+    const result = await project.cli(rescoreArgs(`assessment:sha256:${"0".repeat(64)}`));
+    expect(result.code).toBe(6);
+    expect(result.stderr).toContain("contains a private cohort");
+    expect(storeBytes(project).equals(before)).toBe(true);
   });
 });
 

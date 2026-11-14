@@ -113,3 +113,12 @@ export const lockedTransform = (records: readonly AnyRecord[]): readonly unknown
     }
     return record;
   });
+
+/** The adapter as one that only imports: it declares and implements no `assess`, the way Pho's adapter does. */
+export function importOnly(adapter: Adapter): Adapter {
+  const { assess: _assess, ...rest } = adapter;
+  return {
+    ...rest,
+    capabilities: { ...rest.capabilities, operations: { import: rest.capabilities.operations.import } },
+  };
+}

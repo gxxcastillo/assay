@@ -125,8 +125,8 @@ export function compare(
     if (unread.length > 0) throw new SelectionNotReadError(unread);
   }
 
-  const scorer = analyzeScorers(b, c, policy);
   const context = analyzeContext(b, c);
+  const scorer = analyzeScorers(b, c, policy, context.sameRun);
 
   // Which cases can be paired at all.
   const unmatchable: Flag[] = [];
@@ -209,6 +209,7 @@ export function compare(
       gateReason,
       baselineContext: b.context,
       candidateContext: c.context,
+      sameRun: context.sameRun,
     });
   }
 
@@ -216,6 +217,7 @@ export function compare(
     policy,
     contextBlock: alignment === null && !context.established ? whyContextBlocks(context) : null,
     labelBlock: gateReason ?? whyPopulationBlocks(alignment, comparability),
+    sameRun: context.sameRun,
   });
 
   const identity: PolicyIdentity | null =

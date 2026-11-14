@@ -38,6 +38,7 @@ export function analyzeScorers(
   baseline: ResolvedSide,
   candidate: ResolvedSide,
   policy: ComparisonPolicy | undefined,
+  sameRun: boolean,
 ): ScorerAnalysis {
   const differences = scorerDifferences(baseline, candidate);
   if (differences.length === 0) return { differences, acceptance: null, comparable: true };
@@ -46,6 +47,7 @@ export function analyzeScorers(
     differences,
     baseline: baseline.context,
     candidate: candidate.context,
+    sameRun,
   };
   const acceptance: Acceptance =
     policy.acceptScorerDifference === undefined
@@ -100,14 +102,22 @@ function stated(
   return same(a, b) ? { relation: "same", keys: [] } : { relation: "differs", keys: differingKeys(a, b) };
 }
 
-export function analyzeContext(baseline: ResolvedSide, candidate: ResolvedSide): ContextAnalysis {
-  // One stored run, read the same way on both sides. Two runs that are both absent from the store are
-  // not "the same run": nothing is known about them, so nothing is shared.
-  const sameRun =
+/**
+ * Whether two sides are assessments of one stored run, the same version read on both. Two runs that
+ * are both absent from the store are not "the same run": nothing is known about them, so nothing is
+ * shared. The one definition: the flags, the dataset, and every question put to a policy read it.
+ */
+function sameStoredRun(baseline: ResolvedSide, candidate: ResolvedSide): boolean {
+  return (
     baseline.run !== undefined &&
     candidate.run !== undefined &&
     baseline.runIdentity === candidate.runIdentity &&
-    baseline.run.id === candidate.run.id;
+    baseline.run.id === candidate.run.id
+  );
+}
+
+export function analyzeContext(baseline: ResolvedSide, candidate: ResolvedSide): ContextAnalysis {
+  const sameRun = sameStoredRun(baseline, candidate);
   const bd = baseline.report.run.dataset;
   const cd = candidate.report.run.dataset;
   const dataset: Relation = sameRun ? "same" : bd === null || cd === null ? "unknown" : relation(bd, cd);

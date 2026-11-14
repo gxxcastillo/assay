@@ -268,6 +268,14 @@ function caseSideLines(name: string, side: CaseSide | null): string[] {
   ];
 }
 
+/** A criterion that never applied to the case, on either side: listed so a reader sees it, and no gap. */
+function inapplicableLine(c: CriterionChange): string {
+  return indent(
+    `criterion ${c.criterion}: not applicable to this case on either side (baseline ${briefTally(c.baseline)}; candidate ${briefTally(c.candidate)}); no label by design, not a gap`,
+    4,
+  );
+}
+
 function criterionLines(c: CriterionChange, policy: boolean): string[] {
   return [
     indent(`criterion ${c.criterion} (differs; states not listed hold none)`, 4),
@@ -300,13 +308,16 @@ function caseLines(c: CaseEntry, policy: boolean): string[] {
     ),
     ...caseSideLines("baseline", c.baseline),
     ...caseSideLines("candidate", c.candidate),
-    ...c.criteria.filter((x) => x.changed).flatMap((x) => criterionLines(x, policy)),
+    ...c.criteria
+      .filter((x) => x.changed && !x.inapplicableOnBothSides)
+      .flatMap((x) => criterionLines(x, policy)),
+    ...c.criteria.filter((x) => x.inapplicableOnBothSides).map(inapplicableLine),
     ...(policy
       ? [
           indent(
             c.label === null
               ? `no case label${c.labelWithheld === null ? "" : `: ${c.labelWithheld}`}`
-              : `case label ${c.label}${c.labelBasis === null ? "" : ` (${c.labelBasis.labelled} criteria labelled, ${c.labelBasis.withheld} withheld)`}`,
+              : `case label ${c.label}${c.labelBasis === null ? "" : ` (${c.labelBasis.labelled} criteria labelled, ${c.labelBasis.withheld} withheld${c.labelBasis.inapplicable === 0 ? "" : `, ${c.labelBasis.inapplicable} not applicable on both sides`})`}`,
             4,
           ),
         ]

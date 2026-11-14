@@ -228,6 +228,37 @@ describe("a clear comparison", () => {
   });
 });
 
+describe("a criterion that does not apply to a case on either side", () => {
+  test("is listed with its tallies as not applicable, and the --json entry says so", async () => {
+    const project = cli.create();
+    const trial = (g: "passed" | "failed") => ({ results: { g, u: "inapplicable" as const } });
+    const base = directPopulation({ runId: "base", cases: [{ id: "a", trials: [trial("passed")] }] });
+    const cand = directPopulation({ runId: "cand", cases: [{ id: "a", trials: [trial("failed")] }] });
+    const store = openStore({ project: "demo", path: project.storePath });
+    store.importRecords(base.records);
+    store.importRecords(cand.records);
+    store.close();
+
+    const text = (await project.cli(compareArgs(base.assessment, cand.assessment))).stdout;
+    expect(text).toContain("criterion g (differs;");
+    expect(text).toMatch(
+      /criterion u: not applicable to this case on either side \(baseline .*inapplicable 1.*; candidate .*inapplicable 1.*\); no label by design, not a gap/,
+    );
+    expect(text).not.toContain("criterion u (differs;");
+
+    const report = (
+      await project.cli(compareArgs(base.assessment, cand.assessment, "--json"))
+    ).json<ComparisonReport>();
+    const criteria = report.cases.find((c) => c.caseKey === "a")?.criteria ?? [];
+    expect(criteria.find((x) => x.criterion === "u")).toMatchObject({
+      inapplicableOnBothSides: true,
+      label: null,
+      changed: false,
+    });
+    expect(criteria.find((x) => x.criterion === "g")?.inapplicableOnBothSides).toBe(false);
+  });
+});
+
 describe("a comparison with cases on one side only", () => {
   test("names the distinct cases and the shared cases apart, so no count reads as the other", async () => {
     const project = cli.create();

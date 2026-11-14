@@ -288,6 +288,13 @@ export interface CriterionChange {
   readonly candidate: CriterionTally;
   /** Whether the tallies differ. A statement of counts, not a judgment of quality. */
   readonly changed: boolean;
+  /**
+   * Whether the criterion is inapplicable in every independent assessed repetition on both sides, and
+   * holds no other result (no verdict, error, unevaluated, or missing) on either. Nothing was expected
+   * of it, so it is no gap: it carries no label and does not withhold the case's label. A criterion
+   * inapplicable on one side only, or in some repetitions only, is not this: it is withheld.
+   */
+  readonly inapplicableOnBothSides: boolean;
   /** Set only when a policy judged it and the case was comparable; otherwise null. */
   readonly label: Label | null;
   /** Why no label was given, when a policy exists but did not or could not label it. */
@@ -324,7 +331,13 @@ export interface CaseEntry {
   readonly changed: boolean;
   /** Present only when a policy labelled criteria of this case; null otherwise. See `labelBasis`. */
   readonly label: Label | "mixed" | null;
-  readonly labelBasis: { readonly labelled: number; readonly withheld: number } | null;
+  readonly labelBasis: {
+    readonly labelled: number;
+    /** Criteria that could have been labelled and were not. Each one withholds the case's label. */
+    readonly withheld: number;
+    /** Criteria inapplicable on both sides: unlabelled by design, and not a gap. */
+    readonly inapplicable: number;
+  } | null;
   /** Why no label was given at all, when a policy exists; null otherwise. */
   readonly labelWithheld: string | null;
 }
@@ -486,8 +499,17 @@ export type ScorerDifferenceKind =
   /** A scorer code revision is missing on a side, so the scorers cannot be said to be the same. */
   | "scorer_attribution_unknown";
 
+/** The run a side's assessment belongs to, as far as a policy may need to know it. */
+export interface SideRun {
+  /** The run's logical identity (project, suite, and key): the same string for every assessment of one run, stored or not. */
+  readonly identity: string;
+  /** Whether the run's record is in the store. A run that is not stored is never the same run as another. */
+  readonly stored: boolean;
+}
+
 export interface SideContext {
   readonly assessment: RecordId<"assessment">;
+  readonly run: SideRun;
   readonly evaluator: Evaluator;
   readonly scorerAttribution: Known<string>;
   readonly expectationVersion: Known<string>;
@@ -498,6 +520,8 @@ export interface ScorerDifference {
   readonly differences: readonly ScorerDifferenceKind[];
   readonly baseline: SideContext;
   readonly candidate: SideContext;
+  /** Whether both sides are assessments of one stored run (see `MetricContext.sameRun`). */
+  readonly sameRun: boolean;
 }
 
 export interface MetricContext {
@@ -507,6 +531,12 @@ export interface MetricContext {
   readonly delta: number;
   readonly baselineSide: SideContext;
   readonly candidateSide: SideContext;
+  /**
+   * Whether both sides are assessments of one stored run, the same version of it read on both sides,
+   * whether of one arm or of different arms. Never true when the run is not stored, even if both sides
+   * name the same run.
+   */
+  readonly sameRun: boolean;
 }
 
 export type MetricJudgement =
@@ -519,6 +549,8 @@ export interface CriterionContext {
   readonly candidate: CriterionTally;
   readonly baselineSide: SideContext;
   readonly candidateSide: SideContext;
+  /** Whether both sides are assessments of one stored run (see `MetricContext.sameRun`). */
+  readonly sameRun: boolean;
 }
 
 export type CriterionJudgement =

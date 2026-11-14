@@ -50,5 +50,6 @@ export type {
   Side,
   SideContext,
   SideReport,
+  SideRun,
   UnitCoverage,
 } from "./types";

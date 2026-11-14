@@ -289,6 +289,7 @@ export function resolveSide(
     assessment.armId === undefined ? undefined : run?.record.arms.find((a) => a.armId === assessment.armId);
   const context: SideContext = {
     assessment: id,
+    run: { identity: runIdentity, stored: run !== undefined },
     evaluator: assessment.evaluator,
     scorerAttribution: assessment.evaluator.scorerCommit,
     expectationVersion: assessment.expectationVersion,

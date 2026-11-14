@@ -22,7 +22,7 @@ import { compareText, same } from "./util";
  * observations: the comparison pairs cases, and each side's repetitions of a case are tallied together.
  */
 export const REPETITION_RULE =
-  "Cases are paired by case key and scenario digest, never by repetition number. Each side's repetitions of a case are counted together: the case counts once in the alignment, and its criterion results are tallied over that side's independent, completed, assessed observations (failed, interrupted, skipped, and unassessed repetitions stay in the repetition counts and add no results). An observation that reuses or replays another adds no independent repetition. A conflicting stored version of a trial is not another trial; the first-stored version is read unless the caller selects another. A case is labelled only when every independent repetition on both sides was completed and assessed, and both sides hold the same number. A criterion is labelled only when every one of those repetitions has a verdict (passed or not met) on both sides: a result that is unevaluated, errored, missing, or inapplicable in any repetition leaves a side with fewer verdicts than repetitions, so the sides would be counted over different denominators and the criterion is withheld as a different verdict coverage. A case is labelled only when every criterion either side holds is labelled.";
+  "Cases are paired by case key and scenario digest, never by repetition number. Each side's repetitions of a case are counted together: the case counts once in the alignment, and its criterion results are tallied over that side's independent, completed, assessed observations (failed, interrupted, skipped, and unassessed repetitions stay in the repetition counts and add no results). An observation that reuses or replays another adds no independent repetition. A conflicting stored version of a trial is not another trial; the first-stored version is read unless the caller selects another. A case is labelled only when every independent repetition on both sides was completed and assessed, and both sides hold the same number. A criterion is labelled only when every one of those repetitions has a verdict (passed or not met) on both sides: a result that is unevaluated, errored, missing, or inapplicable in any repetition leaves a side with fewer verdicts than repetitions, so the sides would be counted over different denominators and the criterion is withheld as a different verdict coverage. A case is labelled only when every criterion either side holds is labelled, except a criterion that is inapplicable in every independent repetition on both sides: nothing was ever expected of it, so it carries no label and does not withhold the case.";
 
 /** What a side's scenario digest is declared to cover, when the adapter says. */
 function coverage(covers: Known<readonly string[]> | null): readonly string[] | null {
@@ -82,6 +82,19 @@ const unfinished = (tally: CriterionTally): number => tally.unevaluated + tally.
 /** The verdicts a tally holds: a criterion passed or was not met. An inapplicable result is not one. */
 const verdicts = (tally: CriterionTally): number => tally.passed + tally.notMet;
 
+/** The reason a criterion that never applied to a case, on either side, carries no label. */
+export const INAPPLICABLE_BOTH_SIDES = "not applicable to this case on either side";
+
+/**
+ * Whether a side's results for a criterion are inapplicable in every one of its independent assessed
+ * repetitions and nothing else: no verdict, error, unevaluated, or missing result, and one inapplicable
+ * result per repetition.
+ */
+const onlyInapplicable = (tally: CriterionTally, repetitions: number): boolean =>
+  repetitions > 0 &&
+  tally.inapplicable === repetitions &&
+  tally.passed + tally.notMet + tally.failed + tally.unevaluated + tally.missing === 0;
+
 /** What decides whether anything may be labelled, once the whole comparison has been looked at. */
 interface LabelRules {
   readonly policy: ComparisonPolicy | undefined;
@@ -89,6 +102,8 @@ interface LabelRules {
   readonly gateReason: string | null;
   readonly baselineContext: SideContext;
   readonly candidateContext: SideContext;
+  /** Whether both sides are assessments of one stored run, as the comparison decided it. */
+  readonly sameRun: boolean;
 }
 
 /** The criteria of a case both sides assessed, tallied over each side's independent, completed, assessed trials. Unlabelled. */
@@ -126,6 +141,9 @@ function criteriaOf(b: CaseData, c: CaseData): CriterionChange[] {
       baseline,
       candidate,
       changed: !same(baseline, candidate),
+      inapplicableOnBothSides:
+        onlyInapplicable(baseline, b.side.repetitions.assessed) &&
+        onlyInapplicable(candidate, c.side.repetitions.assessed),
       label: null,
       labelWithheld: null,
       evidence: { baseline: evidenceOf(b, criterion), candidate: evidenceOf(c, criterion) },
@@ -309,6 +327,10 @@ function labelCriterion(
   repetitions: { readonly baseline: number; readonly candidate: number },
 ): CriterionChange {
   const { baseline, candidate } = change;
+  // Nothing was ever expected of a criterion that never applied, so it is no gap. It stays listed with
+  // its tallies, unlabelled and saying why; whether the case as a whole may be labelled is decided
+  // elsewhere, by the criteria that did apply.
+  if (change.inapplicableOnBothSides) return { ...change, labelWithheld: INAPPLICABLE_BOTH_SIDES };
   const verdictless = (tally: CriterionTally, side: string): string | null =>
     verdicts(tally) === 0
       ? describeWithheld(tally, side)
@@ -340,6 +362,7 @@ function labelCriterion(
     candidate,
     baselineSide: rules.baselineContext,
     candidateSide: rules.candidateContext,
+    sameRun: rules.sameRun,
   });
   return "label" in judgement
     ? { ...change, label: judgement.label }
@@ -351,8 +374,9 @@ function labelCriterion(
  * policy exists, the comparison as a whole passed its gate, the case's input is known to be the same,
  * both sides completed and assessed every independent repetition (the same number of them), the
  * evidence of the case is intact, and the criterion has a verdict from every repetition on both sides.
- * A case is labelled only when every criterion either side holds is labelled. Every unlabelled item
- * states why.
+ * A case is labelled only when every criterion either side holds is labelled, except a criterion that
+ * is inapplicable on every independent repetition on both sides, which is neither labelled nor a gap.
+ * Every unlabelled item states why.
  */
 export function labelCases(alignment: AlignmentResult, rules: LabelRules): CaseEntry[] {
   const { policy } = rules;
@@ -369,7 +393,8 @@ export function labelCases(alignment: AlignmentResult, rules: LabelRules): CaseE
       labelCriterion(entry.caseKey, x, caseReason, rules, policy, repetitions),
     );
     const labelled = criteria.filter((x) => x.label !== null);
-    const withheld = criteria.filter((x) => x.label === null);
+    const inapplicable = criteria.filter((x) => x.label === null && x.inapplicableOnBothSides);
+    const withheld = criteria.filter((x) => x.label === null && !x.inapplicableOnBothSides);
     const labels = new Set(labelled.map((x) => x.label));
     let label: CaseEntry["label"] = null;
     // A case reads as a whole only when every criterion either side holds was labelled: a withheld
@@ -388,7 +413,7 @@ export function labelCases(alignment: AlignmentResult, rules: LabelRules): CaseE
       ...entry,
       criteria,
       label,
-      labelBasis: { labelled: labelled.length, withheld: criteria.length - labelled.length },
+      labelBasis: { labelled: labelled.length, withheld: withheld.length, inapplicable: inapplicable.length },
       labelWithheld:
         label !== null
           ? null
@@ -396,7 +421,9 @@ export function labelCases(alignment: AlignmentResult, rules: LabelRules): CaseE
             (entry.pairCoverage !== "both_assessed"
               ? `the case is ${entry.pairCoverage} on at least one side`
               : withheld.length === 0
-                ? "no criterion could be labelled"
+                ? inapplicable.length > 0
+                  ? "no criterion could be labelled: every criterion is not applicable to this case on either side"
+                  : "no criterion could be labelled"
                 : withheld
                     .map(
                       (x) => `criterion ${x.criterion} withheld: ${x.labelWithheld ?? "no reason recorded"}`,

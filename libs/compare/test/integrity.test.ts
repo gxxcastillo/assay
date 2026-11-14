@@ -7,7 +7,7 @@ import type { Store } from "@assay/store";
 import { useWorkspace } from "@assay/testing/workspace";
 import { compare } from "../src/index";
 import type { ComparisonPolicy, ComparisonReport } from "../src/index";
-import { caseOf, compareDirect, flagsOf, importDirect } from "./support";
+import { caseOf, compareDirect, flagCodes, flagsOf, importDirect } from "./support";
 
 // What a label rests on. A case is labelled only when every criterion either side holds is labelled; a
 // criterion only when every repetition on both sides has a verdict; and no case, criterion, or metric
@@ -63,7 +63,7 @@ describe("a case is labelled only when every criterion it holds is labelled", ()
     expect(entry.criteria.find((x) => x.criterion === "h")?.label).toBeNull();
     expect(entry.label).toBeNull();
     expect(entry.labelWithheld).toMatch(/^criterion h withheld: no verdict on the baseline/);
-    expect(entry.labelBasis).toEqual({ labelled: 1, withheld: 1 });
+    expect(entry.labelBasis).toEqual({ labelled: 1, withheld: 1, inapplicable: 0 });
   });
 
   test("a case whose criteria are all labelled still reads as a whole", () => {
@@ -99,6 +99,141 @@ describe("a criterion is labelled only when both sides count the same verdicts",
     const trials = [pass(), results({ g: "inapplicable" })];
     const report = compared(populations({ cases: [{ id: "c", trials }] }, { cases: [{ id: "c", trials }] }));
     expect(caseOf(report, "c").criteria[0]?.labelWithheld).toMatch(/^different verdict coverage/);
+  });
+});
+
+describe("a criterion that never applied to a case is no gap", () => {
+  const never = (extra: Record<string, "passed" | "failed"> = { g: "passed" }): DirectTrial =>
+    results({ ...extra, u: "inapplicable" });
+  const NOT_APPLICABLE = "not applicable to this case on either side";
+
+  test("inapplicable in every repetition on both sides: listed, unlabelled, and the case is still labelled", () => {
+    const report = compared(
+      populations(
+        { cases: [{ id: "c", trials: [never({ g: "failed" }), never({ g: "failed" })] }] },
+        { cases: [{ id: "c", trials: [never({ g: "passed" }), never({ g: "passed" })] }] },
+      ),
+    );
+    const entry = caseOf(report, "c");
+    const u = entry.criteria.find((x) => x.criterion === "u");
+
+    expect(entry.criteria.map((x) => x.criterion)).toEqual(["g", "u"]);
+    expect(u).toMatchObject({
+      baseline: { inapplicable: 2, passed: 0, notMet: 0 },
+      candidate: { inapplicable: 2, passed: 0, notMet: 0 },
+      inapplicableOnBothSides: true,
+      label: null,
+      labelWithheld: NOT_APPLICABLE,
+    });
+    expect(entry.criteria.find((x) => x.criterion === "g")).toMatchObject({
+      inapplicableOnBothSides: false,
+      label: "improved",
+    });
+    expect(entry).toMatchObject({
+      label: "improved",
+      labelWithheld: null,
+      labelBasis: { labelled: 1, withheld: 0, inapplicable: 1 },
+    });
+    // The coverage section still counts the state as its own.
+    expect(report.baseline.coverage.criteria.total).toMatchObject({ inapplicable: 2, passed: 0, notMet: 2 });
+    expect(report.labels.state).toBe("available");
+    expect(flagCodes(report)).not.toContain("pending_review");
+  });
+
+  test("a case holding nothing else is not labelled, and says every criterion is not applicable", () => {
+    const only = { cases: [{ id: "c", trials: [results({ u: "inapplicable" })] }] };
+    const entry = caseOf(compared(populations(only, only)), "c");
+
+    expect(entry.label).toBeNull();
+    expect(entry.labelBasis).toEqual({ labelled: 0, withheld: 0, inapplicable: 1 });
+    expect(entry.labelWithheld).toMatch(/every criterion is not applicable to this case on either side/);
+  });
+
+  test("inapplicable on one side only stays withheld, and withholds the case", () => {
+    const report = compared(
+      populations(
+        { cases: [{ id: "c", trials: [never()] }] },
+        { cases: [{ id: "c", trials: [results({ g: "passed", u: "passed" })] }] },
+      ),
+    );
+    const entry = caseOf(report, "c");
+    const u = entry.criteria.find((x) => x.criterion === "u");
+
+    expect(u?.inapplicableOnBothSides).toBe(false);
+    expect(u?.labelWithheld).toMatch(/^no verdict on the baseline/);
+    expect(entry.label).toBeNull();
+    expect(entry.labelWithheld).toMatch(/criterion u withheld/);
+    expect(entry.labelBasis).toEqual({ labelled: 1, withheld: 1, inapplicable: 0 });
+  });
+
+  test("inapplicable in only some repetitions stays withheld as a different verdict coverage", () => {
+    const report = compared(
+      populations(
+        { cases: [{ id: "c", trials: [never(), results({ g: "passed", u: "passed" })] }] },
+        { cases: [{ id: "c", trials: [never(), results({ g: "passed", u: "failed" })] }] },
+      ),
+    );
+    const entry = caseOf(report, "c");
+    const u = entry.criteria.find((x) => x.criterion === "u");
+
+    expect(u?.inapplicableOnBothSides).toBe(false);
+    expect(u?.labelWithheld).toMatch(/^different verdict coverage/);
+    expect(entry.label).toBeNull();
+  });
+
+  test("inapplicable on both sides in some repetitions and absent in another is not exempt", () => {
+    const report = compared(
+      populations(
+        { cases: [{ id: "c", trials: [never(), pass()] }] },
+        { cases: [{ id: "c", trials: [never(), pass()] }] },
+      ),
+    );
+    const u = caseOf(report, "c").criteria.find((x) => x.criterion === "u");
+
+    expect(u).toMatchObject({ inapplicableOnBothSides: false, baseline: { inapplicable: 1, missing: 1 } });
+    expect(u?.label).toBeNull();
+    expect(caseOf(report, "c").label).toBeNull();
+  });
+
+  test("an errored or unevaluated result beside the inapplicable ones is a gap", () => {
+    const report = compared(
+      populations(
+        { cases: [{ id: "c", trials: [never(), results({ g: "passed", u: "error" })] }] },
+        { cases: [{ id: "c", trials: [never(), never()] }] },
+      ),
+    );
+    expect(caseOf(report, "c").criteria.find((x) => x.criterion === "u")?.inapplicableOnBothSides).toBe(
+      false,
+    );
+    expect(caseOf(report, "c").label).toBeNull();
+  });
+
+  test("the case is still withheld for its own reasons, and the exempt criterion keeps its reason", () => {
+    const report = compared(
+      populations(
+        { cases: [{ id: "c", trials: [never(), never()] }] },
+        { cases: [{ id: "c", trials: [never()] }] },
+      ),
+    );
+    const entry = caseOf(report, "c");
+
+    expect(entry.label).toBeNull();
+    expect(entry.labelWithheld).toMatch(/^the repetitions differ/);
+    expect(entry.criteria.find((x) => x.criterion === "u")?.labelWithheld).toBe(NOT_APPLICABLE);
+  });
+
+  test("without a policy the fact is stated and nothing is labelled", () => {
+    const pair = populations(
+      { cases: [{ id: "c", trials: [never()] }] },
+      { cases: [{ id: "c", trials: [never()] }] },
+    );
+    const store = workspace.open();
+    importDirect(store, pair.base, pair.cand);
+    const u = caseOf(compareDirect(store, pair.base, pair.cand), "c").criteria.find(
+      (x) => x.criterion === "u",
+    );
+
+    expect(u).toMatchObject({ inapplicableOnBothSides: true, label: null, labelWithheld: null });
   });
 });
 

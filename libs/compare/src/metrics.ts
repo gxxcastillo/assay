@@ -34,6 +34,8 @@ export interface MetricRules {
   readonly contextBlock: string | null;
   /** Why no metric may be labelled, or null when labels are allowed at the comparison level. */
   readonly labelBlock: string | null;
+  /** Whether both sides are assessments of one stored run, as the comparison decided it. */
+  readonly sameRun: boolean;
 }
 
 /** Compares every metric either side records: a delta only where both sides are computed under one definition. */
@@ -88,6 +90,7 @@ export function compareMetrics(
           delta,
           baselineSide: baseline.context,
           candidateSide: candidate.context,
+          sameRun: rules.sameRun,
         });
         if ("direction" in judgement) {
           direction = judgement.direction;

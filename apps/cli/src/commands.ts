@@ -1,5 +1,7 @@
 import { BasisNotFoundError, DispatchRefusedError, requireRescorePermitted, rescore } from "@assay/assess";
 import { SelectionNotReadError, compare } from "@assay/compare";
+import { run } from "@assay/run";
+import type { DelegatedRunRequest, RunStoreSource } from "@assay/run";
 import {
   emptyListing,
   inspectAssessment,
@@ -9,17 +11,20 @@ import {
   summarizeImport,
 } from "@assay/inspect";
 import type { AssessmentRecord, Json, RecordId } from "@assay/records";
+import { resolve } from "node:path";
 import { openExistingStore, openStore } from "@assay/store";
 import type { Selection, Store } from "@assay/store";
-import { CliError, EXIT } from "./errors";
+import { CliError, EXIT, errorEnvelope } from "./errors";
 import { DEFAULT_CASES, formatComparison } from "./format-compare";
 import { formatAssessment, formatImport, formatListing, formatRun } from "./format";
 import { formatRescore } from "./format-rescore";
+import { formatDelegatedRun } from "./format-run";
+import type { RunView } from "./format-run";
 import type { RescoreView, ScorerView } from "./format-rescore";
 import type { Io } from "./io";
-import { loadAdapter, loadProject, sourceLocation, storePathFor } from "./project";
+import { loadAdapter, loadProject, runLocation, sourceLocation, storePathFor } from "./project";
 import type { Project } from "./project";
-import { guardAssess, parseEvaluator, parseSettings, parseSpend } from "./rescore-options";
+import { guardAssess, parseCap, parseEvaluator, parseSettings, parseSpend } from "./rescore-options";
 
 // One function per command. Each reads its options, finds the project, calls the libraries, and
 // prints. The rules (identity, conflicts, access, verification, counting) are all in the libraries.
@@ -42,6 +47,11 @@ export interface Options {
   readonly settings: string | undefined;
   readonly authorizeSpend: boolean;
   readonly spendCap: string | undefined;
+  readonly mode: string | undefined;
+  readonly replayFrom: readonly string[];
+  readonly runId: string | undefined;
+  readonly output: string | undefined;
+  readonly runOptions: string | undefined;
 }
 
 const printJson = (io: Io, value: unknown): void => io.stdout(`${JSON.stringify(value, null, 2)}\n`);
@@ -383,6 +393,171 @@ export async function rescoreCommand(io: Io, options: Options, assessment: strin
     return records.conflicts > 0 ? EXIT.conflicts : 0;
   } finally {
     store.close();
+  }
+}
+
+/** The real process's interrupt and exit, for the default `Io` that gives none. */
+const processSignals: NonNullable<Io["signals"]> = {
+  subscribe: (handler) => {
+    process.on("SIGINT", handler);
+    return () => {
+      process.off("SIGINT", handler);
+    };
+  },
+  exit: (code) => process.exit(code),
+};
+
+/** What is known when a second interrupt ends the process before the run's result is. */
+function interruptedTwice(
+  mode: string,
+  stores: { readonly touched: boolean },
+  output: string | undefined,
+): CliError {
+  const spend =
+    mode === "live"
+      ? "UNKNOWN, not zero: the runner was dispatched live and had reported no usage when the process ended; check the provider's own records"
+      : `none: a ${mode} run cannot spend`;
+  const kept = stores.touched
+    ? `the store was in use: what had been imported before the interrupt stays (each import is atomic; \`assay list\` shows what is there)${mode === "replay" ? ", and the earlier runs named in --replay-from are imported before the runner starts" : ""}`
+    : "nothing was stored";
+  return new CliError(
+    EXIT.interrupted,
+    `interrupted twice: the process ended without waiting for the run's result. outcome: interrupted; usage: not reported (the runner reports it only when it returns); spend: ${spend}; ${kept}.`,
+    `any files the runner wrote are where it writes them${output === undefined ? "" : ` (under ${output})`} and were not imported; \`assay import\` can read them.`,
+    {
+      details: {
+        outcome: "interrupted",
+        mode,
+        usage: null,
+        spendUnknown: mode === "live",
+        storeInUse: stores.touched,
+      },
+    },
+  );
+}
+
+/**
+ * Delegates a run to the project's runner through the adapter and takes what it wrote into the
+ * history. The command line, a restricted project, the adapter's declaration, and the dispatch gate
+ * are judged before the runner is called. The store is created only when something is about to be
+ * stored (the earlier runs a replay draws from, or the files the runner left), so a refusal by the
+ * adapter, a crash, or a run that preserved nothing leaves no store behind; a replay imports its
+ * earlier runs first, and they stay if the run then fails, which the error says.
+ */
+export async function runCommand(io: Io, options: Options, suite: string): Promise<number> {
+  if (options.mode === undefined) {
+    throw new CliError(
+      EXIT.usage,
+      "run needs a mode: --mode mock, --mode replay, or --mode live",
+      "only a live run can spend money, and it needs --authorize-spend and --spend-cap <usd>",
+    );
+  }
+  const runOptions = parseSettings(io, options.runOptions, "--options");
+  const capUsd = parseCap(options.spendCap);
+  const spend =
+    options.authorizeSpend || capUsd !== undefined
+      ? { authorized: options.authorizeSpend, ...(capUsd === undefined ? {} : { capUsd }) }
+      : undefined;
+
+  const ctx = context(io, options);
+  const existing = openExisting(ctx);
+  let created: Store | undefined;
+  let touched = false;
+  const closed = new Set<Store>();
+  const closeStores = (): void => {
+    for (const store of [existing, created]) {
+      if (store !== undefined && !closed.has(store)) {
+        closed.add(store);
+        store.close();
+      }
+    }
+  };
+  const source: RunStoreSource = {
+    project: ctx.project.config.project,
+    existing,
+    open: () => {
+      touched = true;
+      if (existing !== undefined) return existing;
+      created ??= openOwn(ctx);
+      return created;
+    },
+  };
+  const signals = io.signals ?? processSignals;
+  let unsubscribe: (() => void) | undefined;
+  try {
+    // A restricted project is refused before the adapter module is loaded or anything is run.
+    existing?.requireAccess("assess");
+    const adapter = await loadAdapter(ctx.project);
+    const ranAt = io.now().toISOString();
+    const output = options.output === undefined ? undefined : resolve(io.cwd, options.output);
+    const request: DelegatedRunRequest = {
+      suite,
+      mode: options.mode,
+      ranAt,
+      options: runOptions,
+      ...(options.runId === undefined ? {} : { runId: options.runId }),
+      ...(output === undefined ? {} : { output }),
+      ...(options.replayFrom.length === 0
+        ? {}
+        : { replayFrom: options.replayFrom.map((r) => runLocation(io, ctx.project, r)) }),
+      ...(spend === undefined ? {} : { spend }),
+    };
+
+    // An interrupt stops the runner through the request's signal; the runner keeps what it captured
+    // and the run is reported as interrupted. A second interrupt cannot wait for the runner: it
+    // closes the store, says what is known (the outcome, that no usage was reported and so a live
+    // run's spend is unknown, what was stored), and ends the process.
+    const controller = new AbortController();
+    let interrupts = 0;
+    const onInterrupt = (): void => {
+      interrupts += 1;
+      if (interrupts === 1) {
+        controller.abort();
+        return;
+      }
+      closeStores();
+      const known = interruptedTwice(request.mode, { touched }, output);
+      if (options.json) io.stderr(`${JSON.stringify(errorEnvelope(known))}\n`);
+      else io.stderr(`assay: ${known.message}\n  ${known.hint}\n`);
+      signals.exit(EXIT.interrupted);
+    };
+    unsubscribe = signals.subscribe(onInterrupt);
+    const result = await run(source, adapter, { ...request, signal: controller.signal });
+    unsubscribe();
+    unsubscribe = undefined;
+
+    const opened = existing ?? created;
+    const view: RunView = {
+      project: ctx.project.config.project,
+      store: opened?.path ?? null,
+      adapter: { name: adapter.name, version: adapter.version, system: adapter.system },
+      ranAt,
+      suite: result.suite,
+      mode: result.mode,
+      outcome: result.outcome,
+      reason: result.reason ?? null,
+      status: result.status,
+      preservation: result.preservation,
+      runs: result.runs,
+      attempts: result.attempts,
+      operation: result.operation,
+      usage: result.usage ?? null,
+      summary: result.summary,
+      warnings: result.warnings,
+      replayedFrom: result.replayedFrom.map((r) => ({
+        location: r.location,
+        sourceVersion: r.sourceVersion,
+        records: summarizeImport(r.report),
+      })),
+      records: result.report === undefined ? null : summarizeImport(result.report),
+    };
+    if (options.json) printJson(io, view);
+    else io.stdout(formatDelegatedRun(view));
+    if (result.outcome !== "completed") return EXIT.incomplete;
+    return view.records !== null && view.records.conflicts > 0 ? EXIT.conflicts : 0;
+  } finally {
+    unsubscribe?.();
+    closeStores();
   }
 }
 

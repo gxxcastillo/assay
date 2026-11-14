@@ -4,7 +4,7 @@ import { referenceAdapter } from "@assay/testing";
 // faulty adapter does: it throws, it returns records that are not a new assessment, or it offers no assess at all.
 export function createAdapter(options: { readonly fault: "throws" | "invalid" | "not-offered" }) {
   if (options.fault === "not-offered") {
-    const { assess: _assess, ...rest } = referenceAdapter;
+    const { assess: _assess, run: _run, ...rest } = referenceAdapter;
     return {
       ...rest,
       capabilities: { ...rest.capabilities, operations: { import: { canSpend: false as const } } },

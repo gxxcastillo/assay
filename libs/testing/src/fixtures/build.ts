@@ -49,8 +49,10 @@ export interface TrialPlan {
 export interface FrameworkRunOptions {
   readonly runId: string;
   readonly suite?: string;
-  readonly mode?: "live" | "mock";
-  /** Spend cap written to the header of a live run. Default 2. Mock runs never have one. */
+  readonly mode?: "live" | "mock" | "replay";
+  /** A replay run's header names where the runs it replays were. */
+  readonly replayFrom?: readonly string[];
+  /** Spend cap written to the header of a live run. Default 2. Mock and replay runs never have one. */
   readonly capUsd?: number;
   readonly arms?: readonly string[];
   /** How many scenarios (sc-01, sc-02, ...). Default 4. */
@@ -97,7 +99,7 @@ export interface BuiltRun {
   /** The run directory. */
   readonly location: string;
   readonly runId: string;
-  readonly mode: "live" | "mock";
+  readonly mode: "live" | "mock" | "replay";
   readonly arms: readonly string[];
   readonly trials: readonly BuiltTrial[];
   /** The source's own totals, exactly as written to `summary.json`. */
@@ -127,7 +129,7 @@ const LIVE_CALL_USD = 0.0125;
 /** The cost a call's outcome reports: the planned figure, the default when none is planned, or null for no cost. */
 const reportedUsd = (call: CallPlan): number | null => (call.usd === undefined ? LIVE_CALL_USD : call.usd);
 
-function defaultPlan(mode: "live" | "mock", index: number): TrialPlan {
+function defaultPlan(mode: "live" | "mock" | "replay", index: number): TrialPlan {
   return {
     state: "completed",
     calls: [{ status: "succeeded", ...(mode === "live" ? { usd: LIVE_CALL_USD } : {}) }],
@@ -165,6 +167,7 @@ export function writeFrameworkRun(root: string, options: FrameworkRunOptions): B
     task: suite,
     mode,
     ...(mode === "live" ? { capUsd: options.capUsd ?? 2 } : {}),
+    ...(mode === "replay" ? { replayFrom: [...(options.replayFrom ?? [])] } : {}),
     question: `Synthetic question for ${runId}`,
     startedAt: stamp(0),
     endedAt: options.unfinished === true ? null : stamp(3600),
@@ -240,7 +243,12 @@ export function writeFrameworkRun(root: string, options: FrameworkRunOptions): B
       failed: own.filter((p) => p.plan.state === "failed").length,
       skipped: own.filter((p) => p.plan.state === "skipped").length,
       interrupted: own.filter((p) => p.plan.state === "interrupted").length,
-      calls: { total: calls.length, live: live ? calls.length : 0, mock: live ? 0 : calls.length },
+      calls: {
+        total: calls.length,
+        live: live ? calls.length : 0,
+        mock: mode === "mock" ? calls.length : 0,
+        ...(mode === "replay" ? { replay: calls.length } : {}),
+      },
       unknownOutcomeCalls: calls.filter((c) => c.status === "no_outcome").length,
       unknownCostCalls: live
         ? calls.filter((c) => c.status === "no_outcome" || reportedUsd(c) === null).length

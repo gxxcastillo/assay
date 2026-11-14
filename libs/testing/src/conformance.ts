@@ -3,7 +3,7 @@ import type { Adapter } from "@assay/adapter-contract";
 import { checkAdapter, checkNamesFor } from "./checks";
 import type { ConformanceFixtures } from "./checks";
 
-export { ASSESS_CHECK_NAMES, CHECK_NAMES, checkAdapter, checkNamesFor } from "./checks";
+export { ASSESS_CHECK_NAMES, CHECK_NAMES, RUN_CHECK_NAMES, checkAdapter, checkNamesFor } from "./checks";
 export type { CheckName, CheckResult, ConformanceFixtures, ConformanceSource } from "./checks";
 
 /**
@@ -36,7 +36,12 @@ export type { CheckName, CheckResult, ConformanceFixtures, ConformanceSource } f
  * checks (supply `assess` in the fixtures to say which scorer to ask for): its records are accepted by the
  * store, equal input gives equal records, it never mutates the evidence it is given, it does not score
  * bytes that changed after verification, it emits a new assessment with its own evaluator identity, and
- * its usage matches the `canSpend` it declares. An import-only adapter has exactly the checks above.
+ * its usage matches the `canSpend` it declares. An adapter that declares `run` also gets the run checks
+ * (supply `run` in the fixtures: a suite and options for a small mock run): its declaration is
+ * consistent, a mock run completes with no live call and its files import as a direct import would
+ * (a second import, and an import of a copy, change nothing), a live request is refused by the dispatch
+ * gate unless it is authorized, capped, and supported (no check makes a live request of the adapter), and a
+ * replay with nothing to replay from is refused. An import-only adapter has exactly the checks above.
  * Fixtures must be invented data, never real evidence.
  */
 export function registerConformance(

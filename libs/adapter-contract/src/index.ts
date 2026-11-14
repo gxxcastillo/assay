@@ -25,6 +25,7 @@ export type {
   OperationDeclaration,
   OperationDestination,
   OperationName,
+  RunDeclaration,
 } from "./adapter";
 export { AssessRefusedError, assessCoverageProblems, isAssessRefused, parseAssessOutput } from "./assess";
 export type {
@@ -37,6 +38,17 @@ export type {
   ParsedAssessOutput,
   ScorerState,
 } from "./assess";
+export {
+  RUN_MODES,
+  RUN_OUTCOMES,
+  RunRefusedError,
+  isRunMode,
+  isRunRefused,
+  offeredRunModes,
+  parseRunOutput,
+  runDispatchDecision,
+} from "./run";
+export type { ParsedRunOutput, RunMode, RunOutcome, RunOutput, RunRequest } from "./run";
 export { CONFIG_VERSION, ProjectConfigError, parseProjectConfig, validateProjectConfig } from "./config";
 export type {
   AdapterModuleReference,

@@ -7,7 +7,14 @@ import type {
   Destination,
 } from "@assay/adapter-contract";
 import { digestJson, identityKey, operationUsageProblems, recordId, validateRecord } from "@assay/records";
-import type { AnyRecord, AssessmentRecord, EvaluationRecord, OperationUsage, RecordId } from "@assay/records";
+import type {
+  AnyRecord,
+  AssessmentRecord,
+  EvaluationRecord,
+  OperationUsage,
+  ReassessmentAttempt,
+  RecordId,
+} from "@assay/records";
 import type { Store } from "@assay/store";
 import { attemptProblems, attemptRecord } from "./attempt";
 import type { AttemptInput } from "./attempt";
@@ -286,7 +293,7 @@ function commit(
     assessment: recordId(assessment),
     basis: prepared.attempt.basis,
     attempt: link,
-    operation: source.attempt.operation as NonNullable<typeof source.attempt.operation>,
+    operation: source.attempt.operation as ReassessmentAttempt,
     evaluations: evaluations.length,
     report,
   };

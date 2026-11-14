@@ -16,7 +16,7 @@ import type {
   SourceRecord,
 } from "@assay/records";
 import type { RunRef, Selection, Store, StoredEntry, Versioned } from "@assay/store";
-import { countOutcomes, originOf, summarizeCalls } from "./calls";
+import { countLineage, countOutcomes, originOf, summarizeCalls } from "./calls";
 import { describeIdentity } from "./describe";
 import { RunNotFoundError, SubjectNotFoundError, UnknownArmError } from "./errors";
 import type {
@@ -117,6 +117,7 @@ function sourceReport(record: SourceRecord, id: RecordId<"source">): SourceRepor
     sourceId: record.sourceId,
     adapter: record.attempt.adapter,
     importedAt: record.attempt.importedAt,
+    operation: record.attempt.operation ?? null,
   };
 }
 
@@ -170,6 +171,7 @@ export async function inspectRun(
       outcomes: countOutcomes([]),
       calls: summarizeCalls([]),
       callsRecorded: summary.ref.key.scheme === "native",
+      lineage: countLineage([]),
       trials: [],
       failures: [],
       artifacts: await artifactsOf(store, [], [], false),
@@ -254,8 +256,11 @@ export async function inspectRun(
     outcomes: countOutcomes(selected.map((o) => o.record)),
     calls: summarizeCalls(selected.flatMap((o) => o.record.calls)),
     callsRecorded: run.key.scheme === "native",
+    lineage: countLineage(selected.map((o) => o.record)),
     trials: selected.map((o) => {
       const calls = summarizeCalls(o.record.calls);
+      const original =
+        o.record.derivedFrom === undefined ? undefined : store.getVersion(o.record.derivedFrom);
       return {
         identity: o.identity,
         key: o.record.key,
@@ -266,6 +271,13 @@ export async function inspectRun(
         unknownCostCalls: calls.unknownCostCalls,
         outputs: o.record.outputs.length,
         conflict: o.conflict,
+        derivedFrom:
+          o.record.derivedFrom === undefined
+            ? null
+            : {
+                id: o.record.derivedFrom,
+                key: original?.record.kind === "observation" ? original.record.key : null,
+              },
       };
     }),
     failures,

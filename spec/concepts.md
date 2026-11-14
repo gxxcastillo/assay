@@ -20,7 +20,7 @@ Stable case identifiers support alignment within a suite. Matching identifiers a
 
 ## Run and trial
 
-A **run** records an execution, including its input references, provenance, outputs, errors, completion state, and execution origin (live, mock, or replay). Importing an existing execution does not mean it was executed again. A project's native experiment may cover several configurations at once, as Sobremesa's does with multiple arms over the same scenarios; the mapping to Assay runs then preserves the source experiment, arm, scenario, and repetition identities so each configuration's observations can be selected separately.
+A **run** records an execution, including its input references, provenance, outputs, errors, completion state, and execution origin (live, mock, or replay). Importing an existing execution does not mean it was executed again. A run that Assay delegated to the project's own runner is stored as the same evidence an import of its files would be, with the delegation (mode, how the runner ended, the grounds the gate allowed it on) recorded beside it; a replay links each trial to the observation it replays and is not an independent repetition. A project's native experiment may cover several configurations at once, as Sobremesa's does with multiple arms over the same scenarios; the mapping to Assay runs then preserves the source experiment, arm, scenario, and repetition identities so each configuration's observations can be selected separately.
 
 A **trial** represents a repeated execution for a case when the runner exposes that granularity. A run may instead produce a collection-level output with case projections. Trial IDs identify actual observations; retries are not automatically independent repetitions.
 

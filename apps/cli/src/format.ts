@@ -1,4 +1,4 @@
-import type { Json, Known, MembershipSummary, Warning } from "@assay/records";
+import type { Json, Known, MembershipSummary, OperationUsage, RunAttempt, Warning } from "@assay/records";
 import type {
   ArmReport,
   AssessmentDetail,
@@ -74,6 +74,41 @@ export function callsText(c: CallTotals, recorded: boolean): string {
 
 export const outcomesText = (o: OutcomeCounts): string =>
   `${plural(o.trials, "trial")}: completed ${o.completed}, failed ${o.failed}, skipped ${o.skipped}, interrupted ${o.interrupted}`;
+
+/** What an adapter reported it used: calls, tokens, and cost (an unknown cost is said to be unknown). */
+export function describeUsage(u: OperationUsage): string {
+  const tokens =
+    u.inputTokens === undefined && u.outputTokens === undefined
+      ? "tokens not reported"
+      : `tokens in ${u.inputTokens ?? "not reported"}, out ${u.outputTokens ?? "not reported"}`;
+  const cost =
+    u.cost.basis === "billed"
+      ? `cost ${usd(u.cost.usd)} billed`
+      : u.cost.basis === "not_billed"
+        ? "cost: not billed"
+        : `cost unknown (${u.cost.reason})`;
+  return `${plural(u.calls, "call")}; ${tokens}; ${cost}`;
+}
+
+/** What a stored attempt says about a delegated run: the mode, how it ended, the grounds, and any usage. */
+export function delegationLines(operation: RunAttempt): string[] {
+  const spend =
+    operation.spend.state === "not_required"
+      ? "not required (a run in this mode cannot spend)"
+      : `authorized${operation.spend.capUsd === undefined ? ", no cap given" : `, cap ${usd(operation.spend.capUsd)}`}`;
+  const destination =
+    operation.destination.kind === "local"
+      ? "local: nothing left this machine"
+      : `hosted ${JSON.stringify(operation.destination.name)} (opted in)`;
+  return [
+    `delegated  ${operation.mode} run through the adapter; the runner reports it ${operation.outcome}`,
+    `           spend ${spend}; destination ${destination}`,
+    `           usage ${operation.usage === undefined ? "none reported (this adapter does not spend)" : describeUsage(operation.usage)}`,
+    ...(operation.replayFrom === undefined
+      ? []
+      : [`           replayed from ${operation.replayFrom.join("; ")}`]),
+  ];
+}
 
 function warningLines(warnings: readonly Warning[], prefix = "WARNING"): string[] {
   return warnings.flatMap((w) => [
@@ -249,6 +284,9 @@ export function formatRun(
       : indent(
           `            by adapter ${report.source.adapter.name} ${report.source.adapter.version} at ${report.source.importedAt} (${report.source.system} ${report.source.sourceId})`,
         ),
+    report.source?.operation?.name === "run"
+      ? delegationLines(report.source.operation).map((l) => indent(l))
+      : undefined,
     "",
     report.warnings.length === 0 ? "warnings: none" : warningLines(report.warnings),
     "",
@@ -259,6 +297,11 @@ export function formatRun(
     "",
     `SELECTED  ${outcomesText(report.outcomes)}`,
     indent(callsText(report.calls, report.callsRecorded)),
+    report.lineage.derived === 0
+      ? undefined
+      : indent(
+          `lineage: ${plural(report.lineage.derived, "trial")} replay or reuse a saved result (each is linked to its original, so none is an independent repetition and none adds spend); ${report.lineage.independent} independent`,
+        ),
     options.trials
       ? [
           "",
@@ -273,7 +316,11 @@ export function formatRun(
                         : `billed ${usd(t.billedUsd)}`
                     }${t.unknownCostCalls === 0 ? "" : `, unknown cost ${t.unknownCostCalls}`}`
                   : "calls missing"
-              }; ${plural(t.outputs, "output")}`,
+              }; ${plural(t.outputs, "output")}${
+                t.derivedFrom === null
+                  ? ""
+                  : `; derived from ${t.derivedFrom.key === null ? shortId(t.derivedFrom.id) : describeKey(t.derivedFrom.key)} (${shortId(t.derivedFrom.id)})`
+              }`,
             ),
           ),
         ]

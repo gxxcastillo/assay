@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { useWorkspace } from "@assay/testing/workspace";
+import type { Io } from "../../src/io";
 import { main } from "../../src/main";
 
 // Drives the CLI the way a person does: an argument list, a working directory, and an environment,
@@ -17,6 +18,7 @@ export const FAILING_ASSESS_MODULE = join(import.meta.dir, "assess-failing-adapt
 export const COUNTING_MODULE = join(import.meta.dir, "counting-adapter.ts");
 export const CLASS_MODULE = join(import.meta.dir, "class-adapter.ts");
 export const FROZEN_MODULE = join(import.meta.dir, "frozen-adapter.ts");
+export const RUN_MODULE = join(import.meta.dir, "run-adapter.ts");
 
 /** The time every import in these tests happens, so nothing in the output depends on the clock. */
 export const NOW = "2030-06-01T00:00:00.000Z";
@@ -32,6 +34,8 @@ export interface Result {
 export interface RunOptions {
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /** The interrupt and exit a command answers, in place of the real process's. */
+  readonly signals?: Io["signals"];
 }
 
 export function useCli(project = "demo") {
@@ -78,6 +82,7 @@ export function useCli(project = "demo") {
           env: { ...env, ...options.env },
           cwd: options.cwd ?? dir,
           now: () => new Date(NOW),
+          ...(options.signals === undefined ? {} : { signals: options.signals }),
         });
         return { code, stdout, stderr, json: <T>() => JSON.parse(stdout) as T };
       };

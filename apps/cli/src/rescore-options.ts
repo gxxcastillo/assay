@@ -34,8 +34,8 @@ export function parseEvaluator(text: string): EvaluatorReference {
   return revision === undefined ? { id } : { id, revision };
 }
 
-/** `--settings <json>` or `--settings @<file>` (relative to the current directory): a JSON object. */
-export function parseSettings(io: Io, text: string | undefined): Json {
+/** `--settings <json>` or `--settings @<file>` (relative to the current directory): a JSON object. `flag` names the option in messages. */
+export function parseSettings(io: Io, text: string | undefined, flag = "--settings"): Json {
   if (text === undefined) return {};
   let source = text;
   if (text.startsWith("@")) {
@@ -43,7 +43,7 @@ export function parseSettings(io: Io, text: string | undefined): Json {
     try {
       source = readFileSync(path, "utf8");
     } catch (error) {
-      throw new CliError(EXIT.usage, `--settings cannot read ${path}: ${messageOf(error)}`);
+      throw new CliError(EXIT.usage, `${flag} cannot read ${path}: ${messageOf(error)}`);
     }
   }
   let parsed: unknown;
@@ -52,12 +52,12 @@ export function parseSettings(io: Io, text: string | undefined): Json {
   } catch (error) {
     throw new CliError(
       EXIT.usage,
-      `--settings is not valid JSON${text.startsWith("@") ? ` (in ${text.slice(1)})` : ""}: ${messageOf(error)}`,
+      `${flag} is not valid JSON${text.startsWith("@") ? ` (in ${text.slice(1)})` : ""}: ${messageOf(error)}`,
       "give a JSON object, or @<file> to read one",
     );
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new CliError(EXIT.usage, "--settings must be a JSON object");
+    throw new CliError(EXIT.usage, `${flag} must be a JSON object`);
   }
   return parsed as Json;
 }
@@ -83,6 +83,18 @@ export function parseSpend(
     );
   }
   return { authorized: true, capUsd: Number(cap) };
+}
+
+/** `--spend-cap <amount>` of `run`: an amount in USD. Whether it is acceptable (above zero) is the library's to judge. */
+export function parseCap(text: string | undefined): number | undefined {
+  if (text === undefined) return undefined;
+  if (!/^[0-9]+(\.[0-9]+)?$/.test(text.trim())) {
+    throw new CliError(
+      EXIT.usage,
+      `--spend-cap takes an amount in USD such as 2 or 0.50, not ${JSON.stringify(text)}`,
+    );
+  }
+  return Number(text);
 }
 
 /**

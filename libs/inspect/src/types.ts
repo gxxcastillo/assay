@@ -7,6 +7,7 @@ import type {
   MembershipSummary,
   Metric,
   ObservationKey,
+  OperationAttempt,
   Origin,
   RecordId,
   RecordKind,
@@ -44,6 +45,15 @@ export interface OutcomeCounts {
 
 export type OriginSummary = Origin | "mixed" | "none";
 
+/**
+ * How many trials reuse or replay a saved result (they derive from another observation, so each is
+ * linked to its original and is not an independent repetition) and how many are independent.
+ */
+export interface LineageCounts {
+  readonly derived: number;
+  readonly independent: number;
+}
+
 export interface ArmReport {
   readonly armId: string;
   readonly label: string | null;
@@ -77,6 +87,12 @@ export interface TrialEntry {
   readonly outputs: number;
   /** Whether more than one version of this trial is stored. */
   readonly conflict: boolean;
+  /**
+   * The observation this trial reuses or replays, or null for an independent one. A trial that
+   * derives from another adds no repetition and no spend of its own: its calls are replayed or
+   * mocked, never billed. `key` is the original's identity when it is stored.
+   */
+  readonly derivedFrom: { readonly id: RecordId<"observation">; readonly key: ObservationKey | null } | null;
 }
 
 export interface ArtifactEntry {
@@ -153,6 +169,11 @@ export interface SourceReport {
   readonly sourceId: string;
   readonly adapter: { readonly name: string; readonly version: string };
   readonly importedAt: string;
+  /**
+   * What Assay did to get these files, when it did more than read them: a delegated run (mode, how
+   * the runner ended, the grounds the gate allowed it on, usage). Null for a plain import.
+   */
+  readonly operation: OperationAttempt | null;
 }
 
 export interface RunReport {
@@ -187,6 +208,8 @@ export interface RunReport {
    * are absent information, not a count; presenting them as numbers would say the run was free.
    */
   readonly callsRecorded: boolean;
+  /** Over the selected trials: how many derive from another observation and how many are independent. */
+  readonly lineage: LineageCounts;
   /** Every selected trial with its identity, in the order stored. */
   readonly trials: readonly TrialEntry[];
   readonly failures: readonly NonCompletion[];

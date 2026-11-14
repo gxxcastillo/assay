@@ -62,6 +62,6 @@ export type {
   SummaryRow,
 } from "./fixtures/summaries";
 export { checkAdapter } from "./checks";
-export { ASSESS_CHECK_NAMES, CHECK_NAMES, checkNamesFor } from "./checks";
+export { ASSESS_CHECK_NAMES, CHECK_NAMES, RUN_CHECK_NAMES, checkNamesFor } from "./checks";
 export type { CheckName, CheckResult, ConformanceFixtures, ConformanceSource } from "./checks";
 export { importFromAdapter } from "./import-from-adapter";

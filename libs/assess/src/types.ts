@@ -1,5 +1,5 @@
 import type { EvaluatorReference } from "@assay/adapter-contract";
-import type { AnyRecord, Json, OperationAttempt, RecordId } from "@assay/records";
+import type { AnyRecord, Json, ReassessmentAttempt, RecordId } from "@assay/records";
 import type { ImportReport } from "@assay/store";
 
 /** What a caller may say about spending. Absent counts as not authorized. */
@@ -37,7 +37,7 @@ export interface AssessmentOutcome {
   readonly basis: RecordId<"assessment">;
   /** The attempt record the evaluations and the assessment link to. */
   readonly attempt: RecordId<"source">;
-  readonly operation: OperationAttempt;
+  readonly operation: ReassessmentAttempt;
   readonly evaluations: number;
   /** What the store did with the batch. Anything but `stored` and `unchanged` is a conflict to report. */
   readonly report: ImportReport;

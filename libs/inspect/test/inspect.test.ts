@@ -133,6 +133,71 @@ describe("a run report", () => {
   });
 });
 
+describe("a replayed run and a delegated one", () => {
+  const ref = (runId: string) => ({ suite: "answers", key: { scheme: "native", runId } }) as const;
+
+  test("counts trials that replay a saved result apart from independent ones, and names each original", async () => {
+    const store = workspace.open();
+    const root = workspace.directory();
+    const original = writeFrameworkRun(root, {
+      runId: "orig",
+      arms: ["A0-base"],
+      scenarios: 2,
+      repetitions: 2,
+    });
+    await importFromAdapter(store, referenceAdapter, { location: original.location });
+    const replay = writeFrameworkRun(root, {
+      runId: "rep",
+      arms: ["A0-base"],
+      scenarios: 2,
+      repetitions: 2,
+      mode: "replay",
+      replayFrom: [original.location],
+    });
+    await importFromAdapter(store, referenceAdapter, { location: replay.location });
+
+    const first = await inspectRun(store, ref("orig"));
+    const second = await inspectRun(store, ref("rep"), { verify: false });
+    expect(first.lineage).toEqual({ derived: 0, independent: 4 });
+    expect(first.trials.every((t) => t.derivedFrom === null)).toBe(true);
+    expect(second.lineage).toEqual({ derived: 4, independent: 0 });
+    expect(second.origin).toBe("replay");
+    expect(second.trials.every((t) => t.derivedFrom !== null)).toBe(true);
+    // Each replayed trial names its original, a stored trial of the first run.
+    const originals = first.trials.map((t) => t.key);
+    for (const trial of second.trials) {
+      expect(originals).toContainEqual(trial.derivedFrom?.key as never);
+    }
+    expect(second.calls.billedUsd).toBe(0);
+    expect(second.calls.byOrigin).toMatchObject({ live: 0, replay: 4 });
+  });
+
+  test("shows the delegated attempt carried by the source record, and none for a plain import", async () => {
+    const store = workspace.open();
+    const plain = writeFrameworkRun(workspace.directory(), { runId: "plain" });
+    await importFromAdapter(store, referenceAdapter, { location: plain.location });
+    const operation = {
+      name: "run",
+      mode: "mock",
+      outcome: "completed",
+      decision: "allowed",
+      destination: { kind: "local" },
+      spend: { state: "not_required" },
+    } as const;
+    const delegated = writeFrameworkRun(workspace.directory(), { runId: "delegated", mode: "mock" });
+    await importFromAdapter(store, referenceAdapter, {
+      location: delegated.location,
+      transform: (records) =>
+        records.map((r) => (r.kind === "source" ? { ...r, attempt: { ...r.attempt, operation } } : r)),
+    });
+
+    expect((await inspectRun(store, ref("plain"), { verify: false })).source?.operation).toBeNull();
+    expect((await inspectRun(store, ref("delegated"), { verify: false })).source?.operation).toEqual(
+      operation,
+    );
+  });
+});
+
 describe("listing a project", () => {
   test("carries each run's warnings onto its assessments", async () => {
     const store = workspace.open();

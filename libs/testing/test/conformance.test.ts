@@ -8,6 +8,7 @@ import type { AnyRecord } from "@assay/records";
 import {
   ASSESS_CHECK_NAMES,
   CHECK_NAMES,
+  RUN_CHECK_NAMES,
   checkAdapter,
   referenceAdapter,
   referenceFixtures,
@@ -83,6 +84,7 @@ describe("the conformance suite", () => {
       "reimport is a no-op",
       "reads the same source from two locations as one execution",
       "emits the same records every time",
+      "a mock run completes and its output imports as a direct import would",
     ]);
   });
 
@@ -157,7 +159,7 @@ describe("the conformance suite", () => {
 // exactly the nine import checks.
 describe("the assess checks", () => {
   const importOnly = (): Adapter => {
-    const { assess: _assess, ...rest } = referenceAdapter;
+    const { assess: _assess, run: _run, ...rest } = referenceAdapter;
     return { ...rest, capabilities: { ...rest.capabilities, operations: { import: { canSpend: false } } } };
   };
   const withAssess = (assess: NonNullable<Adapter["assess"]>): Adapter => ({ ...referenceAdapter, assess });
@@ -169,9 +171,9 @@ describe("the assess checks", () => {
     expect(failures(results)).toEqual([]);
   });
 
-  test("an adapter that declares assess also gets the seven assess checks, and the reference passes them", async () => {
+  test("an adapter that declares assess and run also gets the seven assess checks and the four run checks, and the reference passes them all", async () => {
     const results = await checkAdapter(referenceAdapter, referenceFixtures);
-    expect(results.map((r) => r.name)).toEqual([...CHECK_NAMES, ...ASSESS_CHECK_NAMES]);
+    expect(results.map((r) => r.name)).toEqual([...CHECK_NAMES, ...ASSESS_CHECK_NAMES, ...RUN_CHECK_NAMES]);
     expect(failures(results)).toEqual([]);
   });
 
@@ -364,5 +366,143 @@ describe("the assess checks", () => {
       { only: [...ASSESS_CHECK_NAMES] },
     );
     expect(failures(results)).toContain("assess honors the declared canSpend");
+  });
+});
+
+// An adapter that declares `run` is held to the run checks, and one that does not has none of them.
+describe("the run checks", () => {
+  const referenceRun = referenceAdapter.run as NonNullable<Adapter["run"]>;
+  const only = [...RUN_CHECK_NAMES];
+  const withRun = (
+    run: NonNullable<Adapter["run"]>,
+    declaration = referenceAdapter.capabilities.operations.run,
+  ): Adapter => ({
+    ...referenceAdapter,
+    capabilities: {
+      ...referenceAdapter.capabilities,
+      operations: {
+        ...referenceAdapter.capabilities.operations,
+        ...(declaration === undefined ? {} : { run: declaration }),
+      },
+    },
+    run,
+  });
+  const withoutRun = (): Adapter => {
+    const { run: _run, ...rest } = referenceAdapter;
+    const { run: _declared, ...operations } = rest.capabilities.operations;
+    return { ...rest, capabilities: { ...rest.capabilities, operations } };
+  };
+
+  test("the reference passes all four, and an adapter with no run has none of them", async () => {
+    const results = await checkAdapter(referenceAdapter, referenceFixtures, { only });
+    expect(results.map((r) => r.name)).toEqual([...RUN_CHECK_NAMES]);
+    expect(failures(results)).toEqual([]);
+    const without = await checkAdapter(withoutRun(), referenceFixtures);
+    expect(without.map((r) => r.name)).toEqual([...CHECK_NAMES, ...ASSESS_CHECK_NAMES]);
+    // The synthetic judge only scores.
+    expect(
+      (await checkAdapter(syntheticJudgeAdapter(), referenceFixtures, { only })).map((r) => r.name),
+    ).toEqual([]);
+  });
+
+  test("reports that the fixtures name no suite to run", async () => {
+    const { run: _run, ...without } = referenceFixtures;
+    const problems = (await checkAdapter(referenceAdapter, without, { only })).flatMap((r) => r.problems);
+    expect(problems.join("\n")).toContain("fixtures.run");
+  });
+
+  test("catches a mock request that made a live call", async () => {
+    const lying = withRun(async (request) => {
+      // The runner ignores the mode and writes a live run, the way a runner that spent would.
+      return request.mode === "mock"
+        ? referenceRun({ ...request, mode: "live", capUsd: 1 })
+        : referenceRun(request);
+    });
+    expect(failures(await checkAdapter(lying, referenceFixtures, { only }))).toEqual([
+      "a mock run completes and its output imports as a direct import would",
+    ]);
+  });
+
+  test("catches a mock run that reports a cost or a live origin it could not have", async () => {
+    const billing = withRun(async (request) => ({
+      ...(await referenceRun(request)),
+      usage: { calls: 1, cost: { basis: "billed", usd: 0.5 } },
+    }));
+    const failed = (await checkAdapter(billing, referenceFixtures, { only })).flatMap((r) => r.problems);
+    expect(failed.join("\n")).toContain("bills nothing");
+  });
+
+  test("catches a mock run that does not complete, and one that reports nothing to import", async () => {
+    const stopped = withRun((request) => referenceRun({ ...request, options: { stopAfter: 1 } }));
+    expect(
+      (await checkAdapter(stopped, referenceFixtures, { only })).flatMap((r) => r.problems).join("\n"),
+    ).toContain("ended interrupted");
+    const empty = withRun(async (request) => ({ ...(await referenceRun(request)), locations: [] }));
+    expect(
+      (await checkAdapter(empty, referenceFixtures, { only })).flatMap((r) => r.problems).join("\n"),
+    ).toContain("must report where its native files are");
+  });
+
+  test("catches files whose import is not the same evidence the second time", async () => {
+    const clocked: Adapter = {
+      ...referenceAdapter,
+      import: async (request) => {
+        const output = await referenceAdapter.import(request);
+        return {
+          ...output,
+          records: output.records.map((record) =>
+            record.kind === "run"
+              ? { ...record, warnings: [{ code: "imported", message: `imported at ${request.importedAt}` }] }
+              : record,
+          ),
+        };
+      },
+    };
+    expect(failures(await checkAdapter(clocked, referenceFixtures, { only }))).toEqual([
+      "a mock run completes and its output imports as a direct import would",
+    ]);
+  });
+
+  test("catches a replay with nothing to replay from that is run instead of refused, or refused another way", async () => {
+    const lenient = withRun((request) =>
+      request.mode === "replay" ? referenceRun({ ...request, mode: "mock" }) : referenceRun(request),
+    );
+    expect(failures(await checkAdapter(lenient, referenceFixtures, { only }))).toEqual([
+      "a replay request with nothing to replay from is refused",
+    ]);
+    const clumsy = withRun(async (request) => {
+      if (request.mode === "replay") throw new Error("boom");
+      return referenceRun(request);
+    });
+    const problems = (await checkAdapter(clumsy, referenceFixtures, { only })).flatMap((r) => r.problems);
+    expect(problems.join("\n")).toContain("not with a RunRefusedError");
+  });
+
+  test("a declaration that cannot be gated is caught: it can spend but offers no live mode", async () => {
+    const mockOnlyOrigins: Adapter = {
+      ...referenceAdapter,
+      capabilities: { ...referenceAdapter.capabilities, origins: ["mock"] },
+    };
+    const results = await checkAdapter(mockOnlyOrigins, referenceFixtures, { only });
+    expect(failures(results)).toContain("run is declared consistently");
+    expect(failures(results)).toContain(
+      "a live request is refused before the runner is called unless it is authorized, capped, and supported",
+    );
+  });
+
+  test("a runner that cannot hold the project's cap is declared so, and the gate then refuses an authorized, capped live request", async () => {
+    const uncapped = withRun(referenceRun, { canSpend: true, spendControl: "unsupported" });
+    expect(failures(await checkAdapter(uncapped, referenceFixtures, { only }))).toEqual([]);
+  });
+
+  test("a mock-only runner passes without any live mode", async () => {
+    const mockOnly = withRun(
+      async (request) => {
+        const { usage: _usage, ...output } = await referenceRun(request);
+        return output;
+      },
+      { canSpend: false },
+    );
+    expect(failures(await checkAdapter(mockOnly, referenceFixtures, { only }))).toEqual([]);
   });
 });

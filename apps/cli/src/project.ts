@@ -177,6 +177,20 @@ export function sourceLocation(io: Io, project: Project, argument: string): stri
   return location;
 }
 
+/**
+ * Turns a `--replay-from` argument into a location for the adapter: a configured source name (its
+ * location, relative to the configuration file), an existing path (relative to the current
+ * directory), or otherwise the text unchanged, because the adapter's locations are its own to
+ * understand (a run id, a URL) and this is not the place to refuse one. An adapter that cannot read
+ * it refuses it, before anything is run.
+ */
+export function runLocation(io: Io, project: Project, argument: string): string {
+  const named = project.config.sources.find((source) => source.name === argument);
+  if (named !== undefined) return resolve(project.configDir, named.location);
+  const path = resolve(io.cwd, argument);
+  return existsSync(path) ? path : argument;
+}
+
 const nonEmpty = (value: string | undefined): string | undefined =>
   value === undefined || value.trim() === "" ? undefined : value;
 

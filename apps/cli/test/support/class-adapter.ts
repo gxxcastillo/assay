@@ -5,6 +5,8 @@ import type {
   AssessRequest,
   ImportOutput,
   ImportRequest,
+  RunOutput,
+  RunRequest,
 } from "@assay/adapter-contract";
 
 // An adapter written as a class, the way a project may write one: its operations and its
@@ -26,6 +28,10 @@ class ClassAdapter {
 
   import(request: ImportRequest): Promise<ImportOutput> {
     return referenceAdapter.import(request);
+  }
+
+  run(request: RunRequest): Promise<RunOutput> {
+    return (referenceAdapter.run as NonNullable<Adapter["run"]>)(request);
   }
 
   async assess(request: AssessRequest): Promise<AssessOutput> {

@@ -21,6 +21,10 @@ export const EXIT = {
   conflicts: 9,
   /** The operation was refused, and nothing was run or stored: the project's rules, the evidence, or the adapter say no. */
   refused: 10,
+  /** A delegated run was interrupted or failed. What the runner captured is stored where the adapter's capture allows; the report says what. */
+  incomplete: 11,
+  /** A second interrupt ended a delegated run without waiting for the runner; the conventional code for ^C. */
+  interrupted: 130,
 } as const;
 
 /** A failure with a message for the person and the exit code that goes with it. */

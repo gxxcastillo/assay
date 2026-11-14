@@ -1,6 +1,8 @@
 import type { AssessmentReport, ImportSummary } from "@assay/inspect";
-import type { Json, OperationAttempt, OperationUsage, RecordId } from "@assay/records";
-import { indent, know, lines, plural, shortId } from "./format";
+import type { Json, ReassessmentAttempt, RecordId } from "@assay/records";
+import { describeUsage, indent, know, lines, plural, shortId } from "./format";
+
+export { describeUsage } from "./format";
 
 // Plain text for what `assay rescore` did. The view is plain data (it is also what `--json` prints);
 // nothing here decides anything.
@@ -22,7 +24,7 @@ export interface RescoreView {
   /** The new assessment. */
   readonly assessment: AssessmentReport & { readonly scorer: ScorerView; readonly settings: Json };
   readonly attempt: RecordId<"source">;
-  readonly operation: OperationAttempt;
+  readonly operation: ReassessmentAttempt;
   readonly evaluations: number;
   /** `stored`: new records were added. `already_present`: the same rescore was stored before, nothing was added. `conflicts`: see `records`. */
   readonly status: "stored" | "already_present" | "conflicts";
@@ -52,25 +54,10 @@ function scorerText(a: AssessmentReport & { scorer: ScorerView }): string {
   return `scorer commit ${commit}, ${dirty}`;
 }
 
-export function usageText(operation: OperationAttempt): string {
+export function usageText(operation: ReassessmentAttempt): string {
   const u = operation.usage;
   if (u === undefined) return "none (this evaluator does not spend)";
   return describeUsage(u);
-}
-
-/** What an adapter reported it used: calls, tokens, and cost (an unknown cost is said to be unknown). */
-export function describeUsage(u: OperationUsage): string {
-  const tokens =
-    u.inputTokens === undefined && u.outputTokens === undefined
-      ? "tokens not reported"
-      : `tokens in ${u.inputTokens ?? "not reported"}, out ${u.outputTokens ?? "not reported"}`;
-  const cost =
-    u.cost.basis === "billed"
-      ? `cost ${usd(u.cost.usd)} billed`
-      : u.cost.basis === "not_billed"
-        ? "cost: not billed"
-        : `cost unknown (${u.cost.reason})`;
-  return `${plural(u.calls, "call")}; ${tokens}; ${cost}`;
 }
 
 export function formatRescore(view: RescoreView): string {

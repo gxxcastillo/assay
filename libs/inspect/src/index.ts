@@ -1,7 +1,7 @@
 // Public surface of @assay/inspect: the read side of the store, as plain data. Other modules in this
 // package are internal.
 
-export { countOutcomes, originOf, summarizeCalls } from "./calls";
+export { countLineage, countOutcomes, originOf, summarizeCalls } from "./calls";
 export { describeIdentity, describeKey } from "./describe";
 export { AmbiguousSubjectError, RunNotFoundError, SubjectNotFoundError, UnknownArmError } from "./errors";
 export { summarizeImport } from "./import-summary";
@@ -21,6 +21,7 @@ export type {
   ConflictVersion,
   EvaluatorReport,
   ImportSummary,
+  LineageCounts,
   NonCompletion,
   OriginSummary,
   OutcomeCounts,

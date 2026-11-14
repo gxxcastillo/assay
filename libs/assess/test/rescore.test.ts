@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { compare } from "@assay/compare";
 import type { ComparisonPolicy } from "@assay/compare";
 import { recordId } from "@assay/records";
-import type { AssessmentRecord, EvaluationRecord, SourceRecord } from "@assay/records";
+import type { AssessmentRecord, EvaluationRecord, ReassessmentAttempt, SourceRecord } from "@assay/records";
 import { REFERENCE_SCORER_COMMIT, referenceAdapter, syntheticJudgeAdapter } from "@assay/testing";
 import { useWorkspace } from "@assay/testing/workspace";
 import {
@@ -18,7 +18,7 @@ import {
   InvalidAssessmentRequestError,
   rescore,
 } from "../src/index";
-import { counting, fingerprintTree, importRun, rescoreRequest } from "./support";
+import { counting, fingerprintTree, importOnly, importRun, rescoreRequest } from "./support";
 
 // Rescoring saved outputs through the reference adapter's deterministic local scorer, against a real
 // SQLite store and real files. The original assessment is the run's own, as imported.
@@ -108,8 +108,8 @@ describe("a successful rescore", () => {
     });
     expect(source.attempt.operation?.usage).toBeUndefined();
     // The artifacts verified are the ones the scorer could read: one output per completed trial.
-    expect(source.attempt.operation?.artifacts).toHaveLength(6);
-    for (const id of source.attempt.operation?.artifacts ?? []) {
+    expect((source.attempt.operation as ReassessmentAttempt).artifacts).toHaveLength(6);
+    for (const id of (source.attempt.operation as ReassessmentAttempt).artifacts ?? []) {
       expect(store.getVersion(id)?.record.kind).toBe("artifact");
     }
     // Everything the rescore wrote links to it.
@@ -312,14 +312,9 @@ describe("a rescore is refused when the saved outputs are not as recorded", () =
 describe("a rescore is refused for evidence it cannot use", () => {
   test("an adapter that does not offer assess", async () => {
     const { store, original } = await setup();
-    const { assess: _assess, ...rest } = referenceAdapter;
-    const importOnly = {
-      ...rest,
-      capabilities: { ...rest.capabilities, operations: { import: { canSpend: false as const } } },
-    };
-    await expect(rescore(store, importOnly, rescoreRequest(original))).rejects.toBeInstanceOf(
-      AssessNotOfferedError,
-    );
+    await expect(
+      rescore(store, importOnly(referenceAdapter), rescoreRequest(original)),
+    ).rejects.toBeInstanceOf(AssessNotOfferedError);
   });
 
   test("an id that is not an assessment id, or an assessment that is not stored", async () => {

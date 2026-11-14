@@ -26,8 +26,13 @@ export interface RunHeader {
   readonly runId: string;
   /** The suite the run belongs to. */
   readonly task: string;
-  readonly mode: "live" | "mock";
-  /** Spend cap in USD. Live runs have one; mock runs have none. */
+  readonly mode: "live" | "mock" | "replay";
+  /**
+   * A replay run only: where the runs it replays were, as the caller named them. The importer reads
+   * them to name the earlier observation each replayed trial derives from.
+   */
+  readonly replayFrom?: readonly string[];
+  /** Spend cap in USD. Live runs have one; mock and replay runs have none. */
   readonly capUsd?: number;
   readonly question?: string;
   readonly startedAt: string;
@@ -61,7 +66,7 @@ export interface CallIntentLine {
   readonly type: "intent";
   readonly id: string;
   readonly trialId: string;
-  readonly origin: "live" | "mock";
+  readonly origin: "live" | "mock" | "replay";
   readonly requestHash: string;
   readonly status: "dispatching";
   readonly at: string;
@@ -110,7 +115,13 @@ export interface ArmSummary {
   readonly failed: number;
   readonly skipped: number;
   readonly interrupted: number;
-  readonly calls: { readonly total: number; readonly live: number; readonly mock: number };
+  readonly calls: {
+    readonly total: number;
+    readonly live: number;
+    readonly mock: number;
+    /** Present for a replay run only. */
+    readonly replay?: number;
+  };
   /** Calls dispatched with no recorded outcome. */
   readonly unknownOutcomeCalls: number;
   /** Live calls whose cost is not known: no outcome, or an outcome with no cost. */

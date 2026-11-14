@@ -30,6 +30,7 @@ import type {
   Warning,
 } from "@assay/records";
 import { assessSource } from "./assess";
+import { runSource } from "./run";
 import { FORMAT_VERSION, LEGACY_VERSION, SOURCE_SYSTEM } from "./format";
 import { METRICS, METRIC_FIELDS, populationMetrics } from "./metrics";
 
@@ -58,14 +59,22 @@ export const referenceAdapter: Adapter = defineAdapter({
   system: SOURCE_SYSTEM,
   sourceVersions: [String(FORMAT_VERSION), LEGACY_VERSION],
   capabilities: {
-    operations: { import: { canSpend: false }, assess: { canSpend: false } },
-    origins: ["live", "mock"],
+    operations: {
+      import: { canSpend: false },
+      assess: { canSpend: false },
+      // A synthetic runner: it writes invented runs in this source format, makes no call and spends
+      // nothing, yet it declares what a runner that can make live calls declares and behaves like one
+      // (it reports usage, honors the cap it is given, and refuses a live request without one).
+      run: { canSpend: true, spendControl: "supported" },
+    },
+    origins: ["live", "mock", "replay"],
     capture: "incremental",
     scenarioDigestCovers: known(["input"]),
   },
   metrics: METRICS,
   import: importSource,
   assess: assessSource,
+  run: runSource,
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -273,7 +282,7 @@ async function foldTrials(reader: Reader, files: SourceFiles): Promise<TrialStat
 
 interface FoldedCall {
   readonly trialId: string;
-  readonly origin: "live" | "mock";
+  readonly origin: "live" | "mock" | "replay";
   outcome: Obj | undefined;
 }
 
@@ -288,9 +297,9 @@ async function foldCalls(reader: Reader, files: SourceFiles): Promise<Map<string
     if (type === "intent") {
       const trialId = reader.text(line, "trialId", where);
       const origin = reader.text(line, "origin", where);
-      if (origin !== "live" && origin !== "mock") {
+      if (origin !== "live" && origin !== "mock" && origin !== "replay") {
         throw reader.fail(
-          `${where}: origin ${JSON.stringify(origin)} is not supported by this adapter (live, mock)`,
+          `${where}: origin ${JSON.stringify(origin)} is not supported by this adapter (live, mock, replay)`,
         );
       }
       const call: FoldedCall = { trialId, origin, outcome: undefined };
@@ -353,6 +362,7 @@ interface Header {
   readonly runId: string;
   readonly suite: string;
   readonly mode: string;
+  readonly replayFrom: readonly string[];
   readonly capUsd: number | undefined;
   readonly question: string | undefined;
   readonly startedAt: string;
@@ -368,8 +378,8 @@ interface Header {
 function parseHeader(reader: Reader, raw: Obj): Header {
   const where = "run.json";
   const mode = reader.text(raw, "mode", where);
-  if (mode !== "live" && mode !== "mock")
-    throw reader.fail(`run.json: mode ${JSON.stringify(mode)} must be live or mock`);
+  if (mode !== "live" && mode !== "mock" && mode !== "replay")
+    throw reader.fail(`run.json: mode ${JSON.stringify(mode)} must be live, mock or replay`);
   const scenarios = new Map<string, string>();
   for (const entry of reader.list(raw, "scenarios", where)) {
     const o = reader.object(entry, "run.json scenario");
@@ -396,6 +406,7 @@ function parseHeader(reader: Reader, raw: Obj): Header {
     runId: reader.text(raw, "runId", where),
     suite: reader.text(raw, "task", where),
     mode,
+    replayFrom: raw.replayFrom === undefined ? [] : reader.list(raw, "replayFrom", where).map(String),
     capUsd: typeof raw.capUsd === "number" ? raw.capUsd : undefined,
     question: reader.optionalText(raw, "question", where),
     startedAt: reader.text(raw, "startedAt", where),
@@ -500,6 +511,7 @@ async function importRun(
   const artifacts: ArtifactRecord[] = [];
   const observations = new Map<string, ObservationRecord>();
   const seenKeys = new Set<string>();
+  const earlier = header.mode === "replay" ? await earlierObservations(request, header) : undefined;
   for (const trial of trials) {
     const naturalKey = `${trial.armId}\u0000${trial.scenarioId}\u0000${trial.repetition}`;
     if (seenKeys.has(naturalKey)) {
@@ -525,6 +537,20 @@ async function importRun(
     }
     const digest = header.scenarios.get(trial.scenarioId);
     const outcome = OBSERVATION_OUTCOME[trial.state] ?? "interrupted";
+    const calls = (callsByTrial.get(trial.id) ?? []).map((call, sequence) =>
+      callRecord(reader, sequence, call),
+    );
+    // A replayed trial derives from the observation it took its result from; the replay run's header
+    // says where the earlier runs were, and each trial is matched to theirs by its own key.
+    let derivedFrom: RecordId<"observation"> | undefined;
+    if (calls.some((c) => c.origin === "replay")) {
+      derivedFrom = earlier?.get(naturalKey);
+      if (derivedFrom === undefined) {
+        throw reader.fail(
+          `trial ${trial.armId} / ${trial.scenarioId} / ${trial.repetition} replays a saved result, but none of the runs named in replayFrom holds that trial`,
+        );
+      }
+    }
     observations.set(trial.id, {
       kind: "observation",
       schemaVersion: SCHEMA_VERSIONS.observation,
@@ -543,13 +569,36 @@ async function importRun(
           : known(digest as Digest),
       outcome,
       ...(outcome === "failed" ? { error: trial.error ?? "the trial failed and recorded no error" } : {}),
-      calls: (callsByTrial.get(trial.id) ?? []).map((call, sequence) => callRecord(reader, sequence, call)),
+      calls,
       outputs,
+      ...(derivedFrom === undefined ? {} : { derivedFrom }),
     });
   }
 
   const evaluationRecords = await importEvaluations(reader, files, header, base, observations, trials);
   return [source, run, ...artifacts, ...observations.values(), ...evaluationRecords];
+}
+
+/**
+ * The observations of the runs a replay run names, by trial key (arm, scenario, repetition), the first
+ * run that holds a trial winning. Reading them is how a replayed trial gets its `derivedFrom` link.
+ */
+async function earlierObservations(
+  request: ImportRequest,
+  header: Header,
+): Promise<Map<string, RecordId<"observation">>> {
+  const found = new Map<string, RecordId<"observation">>();
+  for (const location of header.replayFrom) {
+    const output = await importSource({ ...request, location });
+    for (const record of output.records) {
+      if (record.kind !== "observation" || record.key.scheme !== "native" || record.outcome !== "completed") {
+        continue;
+      }
+      const key = `${record.key.armId}\u0000${record.key.scenarioId}\u0000${record.key.repetition}`;
+      if (!found.has(key)) found.set(key, recordId(record));
+    }
+  }
+  return found;
 }
 
 // ---------------------------------------------------------------------------------------------

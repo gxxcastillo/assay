@@ -5,8 +5,8 @@ import type {
   AssessmentRecord,
   EvaluationRecord,
   Json,
-  OperationAttempt,
   OperationUsage,
+  ReassessmentAttempt,
   RecordId,
   SourceRecord,
 } from "@assay/records";
@@ -21,7 +21,7 @@ export interface AttemptInput {
   readonly system: string;
   readonly adapter: { readonly name: string; readonly version: string };
   readonly assessedAt: string;
-  readonly operation: OperationAttempt["name"];
+  readonly operation: ReassessmentAttempt["name"];
   readonly basis: RecordId<"assessment">;
   readonly destination: Destination;
   readonly declaration: Pick<AssessDeclaration, "canSpend">;
@@ -32,25 +32,25 @@ export interface AttemptInput {
   readonly label: string;
 }
 
-export function operationOf(input: AttemptInput, usage: OperationUsage | undefined): OperationAttempt {
-  return {
-    name: input.operation,
+export function operationOf(input: AttemptInput, usage: OperationUsage | undefined): ReassessmentAttempt {
+  const fields = {
     basis: input.basis,
-    decision: "allowed",
+    decision: "allowed" as const,
     destination:
       input.destination.kind === "local"
-        ? { kind: "local" }
-        : { kind: "hosted", name: input.destination.name, optedIn: true },
+        ? { kind: "local" as const }
+        : { kind: "hosted" as const, name: input.destination.name, optedIn: true as const },
     spend: input.declaration.canSpend
       ? {
-          state: "authorized",
-          control: "supported",
+          state: "authorized" as const,
+          control: "supported" as const,
           ...(input.spend?.capUsd === undefined ? {} : { capUsd: input.spend.capUsd }),
         }
-      : { state: "not_required" },
+      : { state: "not_required" as const },
     artifacts: [...input.artifacts].sort(),
     ...(usage === undefined ? {} : { usage }),
   };
+  return input.operation === "assess" ? { name: "assess", ...fields } : { name: "record", ...fields };
 }
 
 /** The attempt record for what was produced. */

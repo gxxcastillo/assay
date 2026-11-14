@@ -224,29 +224,69 @@ export function operationUsageProblems(value: unknown): string[] {
   return issues.map((issue) => `${issue.path === "" ? "(usage)" : issue.path}: ${issue.message}`);
 }
 
-/**
- * What Assay recorded about an operation it dispatched (a reassessment), beyond importing a file:
- * the operation, the assessment it started from, that the dispatch gate allowed it and on what
- * grounds, the output artifacts it verified before the scorer read them, and any usage. Only allowed
- * dispatches leave a record; a refusal stores nothing.
- */
-const operationAttempt = obj({
-  /** `assess`: an adapter's scorer ran over saved outputs. `record`: records computed elsewhere were recorded. */
-  name: oneOf(["assess", "record"]),
-  basis: ref("assessment"),
+const operationDestination = variants("kind", {
+  local: obj({ kind: literal("local") }),
+  hosted: obj({ kind: literal("hosted"), name: str(), optedIn: literal(true) }),
+});
+
+const operationSpend = variants("state", {
+  not_required: obj({ state: literal("not_required") }),
+  authorized: obj({ state: literal("authorized"), control: literal("supported"), capUsd: optional(usd) }),
+});
+
+/** What every dispatched operation states: that the gate allowed it, where evidence went, and the spend grounds. */
+const dispatchFields = {
   decision: literal("allowed"),
-  destination: variants("kind", {
-    local: obj({ kind: literal("local") }),
-    hosted: obj({ kind: literal("hosted"), name: str(), optedIn: literal(true) }),
-  }),
-  spend: variants("state", {
-    not_required: obj({ state: literal("not_required") }),
-    authorized: obj({ state: literal("authorized"), control: literal("supported"), capUsd: optional(usd) }),
-  }),
-  artifacts: arr(ref("artifact")),
+  destination: operationDestination,
+  spend: operationSpend,
   usage: optional(operationUsage),
+};
+
+/** A reassessment starts from a stored assessment and verifies its output artifacts before the scorer reads them. */
+const reassessmentFields = { basis: ref("assessment"), artifacts: arr(ref("artifact")), ...dispatchFields };
+
+/**
+ * What Assay recorded about an operation it dispatched, beyond importing a file. Only allowed
+ * dispatches leave a record; a refusal stores nothing.
+ *
+ * - `assess`: an adapter's scorer ran over saved outputs. `record`: records computed elsewhere were
+ *   recorded. Both name the assessment they started from, that the dispatch gate allowed them and on
+ *   what grounds, the output artifacts verified before the scorer read them, and any usage.
+ * - `run`: a project's own runner was delegated to and what it captured was imported. It names the
+ *   mode requested, how the runner ended (`completed`, `interrupted`, `failed`: the runner's own
+ *   report), the earlier run locations a replay was told to draw from, the gate's decision with its
+ *   grounds (for a live run, the cap), and the usage the adapter reported. It sits on the source
+ *   record of what the runner captured, which is outside the content digest, so importing the same
+ *   files directly later is the same evidence.
+ */
+const operationAttempt = variants("name", {
+  assess: obj({ name: literal("assess"), ...reassessmentFields }),
+  record: obj({ name: literal("record"), ...reassessmentFields }),
+  run: refine(
+    obj({
+      name: literal("run"),
+      mode: oneOf(["mock", "replay", "live"]),
+      outcome: oneOf(["completed", "interrupted", "failed"]),
+      replayFrom: optional(arr(str())),
+      ...dispatchFields,
+    }),
+    (value, report) => {
+      // Only a live run spends, so only a live run states authorized spend; only a replay names what it replays.
+      if ((value.mode === "live") !== (value.spend.state === "authorized")) {
+        report(`spend`, "only a live run states authorized spend, and a live run must");
+      }
+      const replayed = value.replayFrom !== undefined && value.replayFrom.length > 0;
+      if ((value.mode === "replay") !== replayed) {
+        report(`replayFrom`, "a replay names the runs it replays from, and no other run does");
+      }
+    },
+  ),
 });
 export type OperationAttempt = Infer<typeof operationAttempt>;
+/** The attempt of a reassessment (`assess` or `record`). */
+export type ReassessmentAttempt = Extract<OperationAttempt, { readonly name: "assess" | "record" }>;
+/** The attempt of a delegated run. */
+export type RunAttempt = Extract<OperationAttempt, { readonly name: "run" }>;
 
 /**
  * The imported unit as the source system names it. `sourceId` and `contentDigest` are its logical

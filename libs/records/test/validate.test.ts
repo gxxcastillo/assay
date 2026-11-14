@@ -325,3 +325,53 @@ describe("the attempt record of a reassessment", () => {
     expect(recordId(source())).toBe(recordId(withOperation(operation) as never));
   });
 });
+
+describe("the attempt record of a delegated run", () => {
+  const withOperation = (operation: unknown) => {
+    const base = source();
+    return { ...base, attempt: { ...base.attempt, operation } };
+  };
+  const mock = {
+    name: "run",
+    mode: "mock",
+    outcome: "completed",
+    decision: "allowed",
+    destination: { kind: "local" },
+    spend: { state: "not_required" },
+    usage: { calls: 4, cost: { basis: "not_billed" } },
+  };
+
+  test("states the mode, how the runner ended, the gate's grounds, and usage", () => {
+    expect(validateRecord(withOperation(mock)).ok).toBe(true);
+    const live = {
+      ...mock,
+      mode: "live",
+      outcome: "interrupted",
+      spend: { state: "authorized", control: "supported", capUsd: 1 },
+      usage: { calls: 2, cost: { basis: "unknown", reason: "one call has no recorded cost" } },
+    };
+    expect(validateRecord(viaJson(withOperation(live))).ok).toBe(true);
+    const replay = { ...mock, mode: "replay", replayFrom: ["/runs/orig"] };
+    expect(validateRecord(withOperation(replay)).ok).toBe(true);
+  });
+
+  test("refuses a mode the run cannot have had, and a record that is inconsistent about spend or replay", () => {
+    for (const bad of [
+      { ...mock, mode: "dry" },
+      { ...mock, outcome: "paused" },
+      { ...mock, mode: "live" },
+      { ...mock, spend: { state: "authorized", control: "supported" } },
+      { ...mock, mode: "replay" },
+      { ...mock, mode: "replay", replayFrom: [] },
+      { ...mock, replayFrom: ["/runs/orig"] },
+      { ...mock, decision: "refused" },
+      { ...mock, basis: `assessment:sha256:${"1".repeat(64)}` },
+    ]) {
+      expect(validateRecord(withOperation(bad)).ok).toBe(false);
+    }
+  });
+
+  test("is attempt metadata: it takes no part in the source's digest", () => {
+    expect(recordId(source())).toBe(recordId(withOperation(mock) as never));
+  });
+});

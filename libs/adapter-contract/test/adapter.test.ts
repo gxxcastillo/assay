@@ -18,7 +18,7 @@ const adapter = (rest: Partial<Adapter> = {}): Adapter => ({
   system: "demo-framework",
   sourceVersions: ["1", "legacy"],
   capabilities: {
-    operations: { import: { canSpend: false }, run: { canSpend: true } },
+    operations: { import: { canSpend: false }, run: { canSpend: true, spendControl: "supported" } },
     origins: ["live", "mock"],
     capture: "incremental",
     scenarioDigestCovers: missing("the framework does not say what its hash covers"),
@@ -27,6 +27,13 @@ const adapter = (rest: Partial<Adapter> = {}): Adapter => ({
     { name: "gates_passed", unit: known("count"), direction: "higher_is_better", aggregation: "sum" },
   ],
   import: async () => ({ sourceVersion: "1", records: [] }),
+  run: async () => ({
+    outcome: "completed",
+    locations: ["/runs/run-1"],
+    summary: null,
+    warnings: [],
+    usage: { calls: 0, cost: { basis: "not_billed" } },
+  }),
   ...rest,
 });
 
@@ -51,6 +58,7 @@ describe("adapter declarations", () => {
 
   test("a malformed declaration lists every problem", () => {
     const bad = adapter({
+      run: undefined as never,
       sourceVersions: [],
       capabilities: {
         operations: { import: { canSpend: true as never } },

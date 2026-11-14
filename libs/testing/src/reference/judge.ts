@@ -122,8 +122,10 @@ export function syntheticJudgeAdapter(options: SyntheticJudgeOptions = {}): Adap
     };
   };
 
+  // The judge only scores: it offers no `run`, so it is the reference adapter without that operation.
+  const { run: _run, ...importing } = referenceAdapter;
   return defineAdapter({
-    ...referenceAdapter,
+    ...importing,
     name: "synthetic-judge",
     capabilities: {
       ...referenceAdapter.capabilities,

@@ -5,6 +5,7 @@ import {
   listCommand,
   rescoreCommand,
   restrictCommand,
+  runCommand,
   showCommand,
   unrestrictCommand,
 } from "./commands";
@@ -27,6 +28,9 @@ usage:
   assay rescore <assessment> --label <text> --evaluator <id[@revision]>
                                        score the assessment's saved outputs again through the
                                        project's adapter; stored as a new assessment beside it
+  assay run <suite> --mode mock|replay|live
+                                       delegate a run to the project's own runner through the
+                                       adapter and store what it wrote, as an import would
   assay restrict --reason <text>       refuse to show the project's evidence
   assay unrestrict                     lift the restriction
 
@@ -48,13 +52,23 @@ options:
   --evaluator <id>  rescore: the scorer to ask the adapter for, <id> or <id>@<revision> (required);
                     a scoped id is @scope/name, with an optional revision: @scope/name@3
   --settings <json> rescore: scorer settings, a JSON object or @<file> (recorded on the assessment)
-  --authorize-spend rescore: allow an adapter that declares it can spend to do so (never implied)
-  --spend-cap <usd> rescore: the cap passed to a spending adapter; needs --authorize-spend
+  --authorize-spend rescore, run: allow an adapter that declares it can spend to do so (never implied)
+  --spend-cap <usd> rescore, run: the cap passed to a spending adapter or runner, and recorded;
+                    a live run needs it, and both need --authorize-spend
+  --mode <mode>     run: mock or replay (never spend), or live (spends; see below); required
+  --replay-from <location>
+                    run: an earlier run a replay draws from, a configured source name or a
+                    location the adapter reads (repeatable; replay only)
+  --run-id <id>     run: the run id wanted, when the runner lets it be chosen
+  --output <path>   run: where the runner writes its files (default: the adapter's own location)
+  --options <json>  run: adapter options, a JSON object or @<file> (not interpreted by Assay)
   --help            this text
 
-Assay contacts no network service. Only rescore runs anything of the project's, the adapter's
-scorer; it spends money only with --authorize-spend and an adapter that declares it can, and a
-scorer that would send evidence to a hosted service is refused (no project setting enables one).
+Assay contacts no network service itself. Only rescore and run run anything of the project's: the
+adapter's scorer, or its runner. Either spends money only with --authorize-spend (a live run also
+needs --spend-cap) and an adapter that declares it can, and a scorer that would send evidence to a
+hosted service is refused (no project setting enables one). A run that was interrupted or failed
+exits 11 and the report says what was kept and what is unknown.
 `;
 
 const COMMON = ["config", "store", "json", "help"] as const;
@@ -64,6 +78,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   show: [...COMMON, "arm", "artifacts", "members", "trials"],
   compare: [...COMMON, "baseline", "candidate", "select", "cases"],
   rescore: [...COMMON, "label", "evaluator", "settings", "authorize-spend", "spend-cap"],
+  run: [...COMMON, "mode", "spend-cap", "authorize-spend", "replay-from", "run-id", "output", "options"],
   restrict: [...COMMON, "reason"],
   unrestrict: COMMON,
 };
@@ -82,6 +97,12 @@ const ARGUMENTS: Readonly<Record<string, { min: number; max: number; usage: stri
     max: 1,
     usage:
       "assay rescore <assessment-id> --label <text> --evaluator <id[@revision]> [--settings <json|@file>] [--authorize-spend [--spend-cap <usd>]]",
+  },
+  run: {
+    min: 1,
+    max: 1,
+    usage:
+      "assay run <suite> --mode mock|replay|live [--authorize-spend --spend-cap <usd>] [--replay-from <location>]... [--run-id <id>] [--output <path>] [--options <json|@file>]",
   },
   restrict: { min: 0, max: 0, usage: "assay restrict --reason <text>" },
   unrestrict: { min: 0, max: 0, usage: "assay unrestrict" },
@@ -174,6 +195,11 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
     settings: values.settings,
     authorizeSpend: values["authorize-spend"] === true,
     spendCap: values["spend-cap"],
+    mode: values.mode,
+    replayFrom: values["replay-from"] ?? [],
+    runId: values["run-id"],
+    output: values.output,
+    runOptions: values.options,
   };
   const first = positionals[0] as string;
   switch (command) {
@@ -187,6 +213,8 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
       return compareCommand(io, options);
     case "rescore":
       return rescoreCommand(io, options, first);
+    case "run":
+      return runCommand(io, options, first);
     case "restrict":
       return restrictCommand(io, options);
     default:
@@ -217,6 +245,11 @@ function parse(args: readonly string[]) {
       settings: { type: "string" },
       "authorize-spend": { type: "boolean" },
       "spend-cap": { type: "string" },
+      mode: { type: "string" },
+      "replay-from": { type: "string", multiple: true },
+      "run-id": { type: "string" },
+      output: { type: "string" },
+      options: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });

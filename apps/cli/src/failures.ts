@@ -3,8 +3,10 @@ import {
   InvalidAdapterError,
   SourceFormatError,
   isAssessRefused,
+  isRunRefused,
   isUnsupportedSourceVersion,
 } from "@assay/adapter-contract";
+import type { Refusal } from "@assay/adapter-contract";
 import {
   ArtifactsNotVerifiedError,
   AssessNotOfferedError,
@@ -17,6 +19,20 @@ import {
   InvalidAssessmentRequestError,
 } from "@assay/assess";
 import { AssessmentNotFoundError } from "@assay/compare";
+import {
+  InvalidRunOutputError,
+  InvalidRunRequestError,
+  ReplayRefusedError,
+  ReplaySourceError,
+  RunDispatchRefusedError,
+  RunEvidenceNotImportedError,
+  RunModeNotOfferedError,
+  RunNotOfferedError,
+  RunNotStoredError,
+  RunnerFailedError,
+  replayRecordsAdded,
+} from "@assay/run";
+import type { ReplayImport, SpendKnowledge } from "@assay/run";
 import {
   AmbiguousSubjectError,
   RunNotFoundError,
@@ -43,7 +59,13 @@ const withReasons = (headline: string, reasons: readonly string[]): string =>
   [headline, ...bullets(reasons)].join("\n");
 
 /** Every reason a dispatch was refused, and what the person can do about each kind. */
-function dispatchRefusal(error: DispatchRefusedError): CliError {
+function dispatchRefusal(error: {
+  readonly operation: string;
+  readonly refusals: readonly Refusal[];
+  readonly denial: { readonly protocol: readonly { readonly where: string; readonly reason: string }[] };
+  readonly restricted: boolean;
+  readonly protocolRefused: boolean;
+}): CliError {
   // Each reason of the gate on a line of its own; the protocol statements behind a permission refusal
   // are listed under it, each with where it was made.
   const reasons = error.refusals.map((r) =>
@@ -69,8 +91,12 @@ function dispatchRefusal(error: DispatchRefusedError): CliError {
       "the CLI has no setting that enables a hosted destination, so this adapter cannot be dispatched.",
     );
   }
-  if (checks.has("spend_authorization")) {
-    hints.push("pass --authorize-spend (and --spend-cap <usd>) only if you mean to spend money.");
+  if (checks.has("spend_authorization") || checks.has("spend_cap")) {
+    hints.push(
+      error.operation === "run"
+        ? "a live run needs --authorize-spend and --spend-cap <usd> together; pass them only if you mean to spend money."
+        : "pass --authorize-spend (and --spend-cap <usd>) only if you mean to spend money.",
+    );
   }
   if (checks.has("spend_control")) {
     hints.push("the adapter cannot honor a spend cap, so it is refused rather than run uncapped.");
@@ -98,7 +124,64 @@ function afterRun(usage: OperationUsage | undefined): { note: string; details?: 
   };
 }
 
+/**
+ * What to say about money once a runner was called and the result could not be taken in: the usage it
+ * reported was incurred whatever happens to the records; with none, a live run's spend is unknown,
+ * never zero. `details` carries the same facts to `--json`.
+ */
+function afterRunner(know: SpendKnowledge & { readonly locations?: readonly string[] }): {
+  note: string;
+  details: Record<string, unknown>;
+} {
+  const where =
+    know.locations === undefined || know.locations.length === 0
+      ? ""
+      : ` Files it reported: ${know.locations.join("; ")}.`;
+  const details = {
+    ...(know.usage === undefined ? {} : { usage: know.usage }),
+    spendUnknown: know.spendUnknown,
+    ...(know.locations === undefined ? {} : { locations: know.locations }),
+  };
+  if (know.usage !== undefined) {
+    return { note: `usage was incurred: ${describeUsage(know.usage)}.${where}`, details };
+  }
+  return {
+    note: know.spendUnknown
+      ? `the run's spend is UNKNOWN, not zero: the runner was dispatched live and reported no usage; check the provider's own records.${where}`
+      : `a run in this mode cannot have spent.${where}`,
+    details,
+  };
+}
+
 const plural = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
+
+/**
+ * What a replay left in the store before it failed: its earlier runs are imported before the runner is
+ * called, so they remain. Empty for a run that is not a replay.
+ */
+function replayNote(imported: readonly ReplayImport[]): string {
+  if (imported.length === 0) return "";
+  const added = replayRecordsAdded(imported);
+  const there = imported.reduce((sum, r) => sum + r.report.unchanged, 0);
+  return added === 0
+    ? " The earlier runs named in --replay-from were already stored; nothing was added."
+    : ` The earlier runs named in --replay-from were imported before the runner was called and remain stored (${plural(added, "record")} added, ${there} already stored).`;
+}
+
+/** The same facts for `--json`: each earlier run a replay had imported and what the store did with it. */
+const replayDetails = (
+  imported: readonly ReplayImport[],
+): { replayImported?: { location: string; stored: number; unchanged: number; conflicts: number }[] } =>
+  imported.length === 0
+    ? {}
+    : {
+        replayImported: imported.map((r) => ({
+          location: r.location,
+          stored: r.report.stored,
+          unchanged: r.report.unchanged,
+          conflicts: r.report.conflicts,
+        })),
+      };
 
 /**
  * Sorts whatever a library threw into the message and exit code the person sees. Every refusal the
@@ -187,6 +270,110 @@ export function toCliError(error: unknown): CliError {
       ),
       `this is a fault in the adapter's assess, not in the evidence. ${note}`,
       details === undefined ? undefined : { details },
+    );
+  }
+  if (error instanceof RunDispatchRefusedError) return dispatchRefusal(error);
+  if (error instanceof InvalidRunRequestError) {
+    return new CliError(
+      EXIT.usage,
+      withReasons("the run request is not valid:", error.problems),
+      "nothing was read, run, or stored.",
+    );
+  }
+  if (error instanceof RunNotOfferedError) {
+    return new CliError(
+      EXIT.adapter,
+      message,
+      "the adapter declares no run operation; add one to the project's adapter, or use the runner directly and `assay import` its files.",
+    );
+  }
+  if (error instanceof RunModeNotOfferedError) {
+    return new CliError(
+      EXIT.refused,
+      message,
+      "nothing was run or stored. A live mode exists only for an adapter that declares it can spend.",
+      { details: { offered: error.offered } },
+    );
+  }
+  if (error instanceof ReplaySourceError) {
+    const inner = toCliError(error.cause);
+    // A conflict is an import that conflicts with earlier evidence (9); anything else is the source's
+    // or the adapter's own fault, with the code the cause has.
+    const code =
+      error.conflicts > 0 ? EXIT.conflicts : inner.code === EXIT.internal ? EXIT.source : inner.code;
+    return new CliError(
+      code,
+      message,
+      `nothing was run.${
+        error.conflicts > 0
+          ? " The conflicting version was kept beside the first-stored one; nothing was overwritten."
+          : ""
+      }${replayNote(error.replayImported) || (error.conflicts > 0 ? "" : " Nothing was written.")}`,
+      {
+        details: {
+          location: error.location,
+          conflicts: error.conflicts,
+          ...replayDetails(error.replayImported),
+        },
+      },
+    );
+  }
+  if (error instanceof ReplayRefusedError) {
+    return new CliError(
+      EXIT.refused,
+      message,
+      `the adapter refused before running anything, so nothing was run.${replayNote(error.replayImported)}`,
+      { details: replayDetails(error.replayImported) },
+    );
+  }
+  if (isRunRefused(error)) {
+    return new CliError(
+      EXIT.refused,
+      message,
+      "the adapter refused before running anything; nothing was run or stored.",
+    );
+  }
+  if (error instanceof RunnerFailedError) {
+    const { note, details } = afterRunner(error);
+    return new CliError(
+      EXIT.adapter,
+      message,
+      `this is a fault in the adapter's runner, not in the evidence. None of the run's records were stored; any files it wrote are where it writes them${error.output === undefined ? "" : ` (under ${error.output})`} and can be imported directly. ${note}${replayNote(error.replayImported)}`,
+      { details: { ...details, mode: error.mode, ...replayDetails(error.replayImported) } },
+    );
+  }
+  if (error instanceof InvalidRunOutputError) {
+    const { note, details } = afterRunner(error);
+    return new CliError(
+      EXIT.adapter,
+      withReasons(
+        `adapter ${JSON.stringify(error.adapter)} returned a run result Assay cannot accept (${plural(error.problems.length, "problem")}):`,
+        error.problems,
+      ),
+      `this is a fault in the adapter's run. None of the run's records were stored. ${note}${replayNote(error.replayImported)}`,
+      { details: { ...details, ...replayDetails(error.replayImported) } },
+    );
+  }
+  if (error instanceof RunEvidenceNotImportedError) {
+    const { note, details } = afterRunner(error);
+    return new CliError(
+      EXIT.adapter,
+      withReasons(
+        `the run's files cannot be taken into the history${error.location === undefined ? "" : ` (${error.location})`}:`,
+        error.problems,
+      ),
+      `the runner ran, but what it left is not what its adapter's import reads. None of the run's records were stored; try \`assay import\` on the files. ${note}${replayNote(error.replayImported)}`,
+      { details: { ...details, ...replayDetails(error.replayImported) } },
+    );
+  }
+  if (error instanceof RunNotStoredError) {
+    const { note, details } = afterRunner(error);
+    const inner = toCliError(error.cause);
+    return new CliError(
+      inner.code === EXIT.internal ? EXIT.store : inner.code,
+      message,
+      `the runner had already run, and none of its records were stored. ${note}${replayNote(error.replayImported)}`,
+      { details: { ...details, ...replayDetails(error.replayImported) } },
     );
   }
   if (error instanceof IncompatibleContractError) {

@@ -1,5 +1,6 @@
 import type { AnyRecord, Known, Metric, Origin } from "@assay/records";
 import type { AssessOutput, AssessRequest } from "./assess";
+import type { RunOutput, RunRequest } from "./run";
 
 // The adapter contract: what a project-owned adapter declares and does. This file holds types, one
 // constant, and a few small pure helpers. It imports only types from @assay/records, so depending on
@@ -17,7 +18,7 @@ export const SUPPORTED_CONTRACT_VERSIONS: readonly number[] = [1];
 /** What a scenario digest covers, as the project says. */
 export type DigestCoverage = "input" | "expectation" | "dataset_context";
 
-/** An operation an adapter can offer. `import` and `assess` have methods in contract version 1; `run` has none yet. */
+/** An operation an adapter can offer. `import` is always offered; `assess` and `run` have a method each, present if and only if declared. */
 export type OperationName = "import" | "assess" | "run";
 
 export interface OperationDeclaration {
@@ -30,19 +31,24 @@ export type OperationDestination =
   { readonly kind: "local" } | { readonly kind: "hosted"; readonly name: string };
 
 /**
- * What an adapter declares about `assess`, so the dispatch gate can be fed before anything runs.
+ * What an adapter declares about `assess` or `run`, so the dispatch gate can be fed before anything runs.
  *
- * - `canSpend`: the scorer can spend money (a model-based judge). Authorization is then required.
+ * - `canSpend`: the operation can spend money (a model-based judge; a runner that can make live,
+ *   billed calls). Authorization is then required. For `run`, only a live request can spend: mock and
+ *   replay never bill, and a `run` that declares `canSpend: false` offers no live mode at all.
  * - `spendControl`: required when `canSpend` is true, and meaningless otherwise. `supported` says the
  *   adapter honors the project's own spend control (a cap); `unsupported` says it cannot, in which case
  *   Assay refuses to dispatch it rather than run it uncapped.
- * - `destination`: where the evidence goes while scoring. Default local. A hosted destination needs the
- *   project's opt-in for that destination before Assay dispatches.
+ * - `destination`: where the evidence goes while the operation runs. Default local. A hosted
+ *   destination needs the project's opt-in for that destination before Assay dispatches.
  */
 export interface AssessDeclaration extends OperationDeclaration {
   readonly spendControl?: "supported" | "unsupported";
   readonly destination?: OperationDestination;
 }
+
+/** What an adapter declares about `run`; the same fields as `assess` (see `AssessDeclaration`). */
+export type RunDeclaration = AssessDeclaration;
 
 /**
  * What an adapter can do and the evidence it can carry. Declared up front so Assay can refuse an
@@ -51,14 +57,14 @@ export interface AssessDeclaration extends OperationDeclaration {
 export interface AdapterCapabilities {
   /**
    * The operations offered. `import` is always offered and never spends: it reads saved files.
-   * `assess` is offered if and only if the adapter has an `assess` method (`defineAdapter` checks both
-   * directions). `run` may be declared so the shape is stable, but contract version 1 defines no
-   * method for it and Assay does not dispatch it.
+   * `assess` is offered if and only if the adapter has an `assess` method, and `run` if and only if
+   * it has a `run` method (`defineAdapter` checks both directions). An import-only adapter declares
+   * neither.
    */
   readonly operations: {
     readonly import: { readonly canSpend: false };
     readonly assess?: AssessDeclaration;
-    readonly run?: OperationDeclaration;
+    readonly run?: RunDeclaration;
   };
   /** The execution origins the adapter's evidence can carry. */
   readonly origins: readonly Origin[];
@@ -148,6 +154,16 @@ export interface Adapter {
    * scorer is. A project whose rules forbid the reassessment throws an `AssessRefusedError`.
    */
   assess?(request: AssessRequest): Promise<AssessOutput>;
+  /**
+   * Present if and only if `capabilities.operations.run` is declared. Delegates to the project's own
+   * runner (see `RunRequest` and `RunOutput`): the runner writes its native files, as it does when it
+   * is used directly, and `run` says where they are and how the run ended. It never touches the store
+   * and returns no records: Assay reads the files back through `import`, so a delegated run and a
+   * direct import of the same files are the same evidence. It honors the request's mode (a mock or
+   * replay request never makes a live call) and its cap, and throws a `RunRefusedError` when the
+   * project's own rules forbid the run before anything was run.
+   */
+  run?(request: RunRequest): Promise<RunOutput>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -245,6 +261,51 @@ export function requireSupportedSourceVersion(
 
 const nonBlank = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
+/** Problems with the declaration of `assess` or `run` and its method: declared if and only if implemented. */
+function spendingOperationProblems(
+  name: "assess" | "run",
+  declared: AssessDeclaration | undefined,
+  method: unknown,
+): string[] {
+  const problems: string[] = [];
+  if (declared === undefined || typeof declared !== "object") {
+    if (typeof method === "function") {
+      problems.push(`the adapter has a ${name} method but capabilities.operations.${name} is not declared`);
+    }
+    return problems;
+  }
+  if (typeof method !== "function") {
+    problems.push(`capabilities.operations.${name} is declared, so ${name} must be a function`);
+  }
+  if (
+    declared.canSpend === true &&
+    declared.spendControl !== "supported" &&
+    declared.spendControl !== "unsupported"
+  ) {
+    problems.push(
+      `capabilities.operations.${name} can spend, so spendControl must be "supported" or "unsupported"`,
+    );
+  }
+  if (
+    declared.spendControl !== undefined &&
+    declared.spendControl !== "supported" &&
+    declared.spendControl !== "unsupported"
+  ) {
+    problems.push(`capabilities.operations.${name}.spendControl must be "supported" or "unsupported"`);
+  }
+  const destination = declared.destination as { kind?: unknown; name?: unknown } | undefined;
+  if (destination !== undefined) {
+    if (destination.kind === "hosted") {
+      if (!nonBlank(destination.name)) {
+        problems.push(`capabilities.operations.${name}.destination is hosted and must name the destination`);
+      }
+    } else if (destination.kind !== "local") {
+      problems.push(`capabilities.operations.${name}.destination.kind must be "local" or "hosted"`);
+    }
+  }
+  return problems;
+}
+
 /** Problems with an adapter's declaration, empty when it is well formed. Does not check the contract version. */
 export function adapterProblems(adapter: Adapter): string[] {
   const problems: string[] = [];
@@ -273,40 +334,20 @@ export function adapterProblems(adapter: Adapter): string[] {
     if (declared !== undefined && typeof declared.canSpend !== "boolean") {
       problems.push(`capabilities.operations.${name}.canSpend must be true or false`);
     }
+    problems.push(...spendingOperationProblems(name, declared, adapter[name]));
   }
-  const assess = operations?.assess;
-  if (assess !== undefined && typeof assess === "object") {
-    if (typeof adapter.assess !== "function") {
-      problems.push("capabilities.operations.assess is declared, so assess must be a function");
-    }
-    if (
-      assess.canSpend === true &&
-      assess.spendControl !== "supported" &&
-      assess.spendControl !== "unsupported"
-    ) {
+  const run = operations?.run;
+  if (run !== undefined && typeof run === "object" && Array.isArray(capabilities.origins)) {
+    if (run.canSpend === true && !capabilities.origins.includes("live")) {
       problems.push(
-        'capabilities.operations.assess can spend, so spendControl must be "supported" or "unsupported"',
+        "capabilities.operations.run can spend, so capabilities.origins must include live: the evidence of a live run carries that origin",
       );
     }
-    if (
-      assess.spendControl !== undefined &&
-      assess.spendControl !== "supported" &&
-      assess.spendControl !== "unsupported"
-    ) {
-      problems.push('capabilities.operations.assess.spendControl must be "supported" or "unsupported"');
+    if (!capabilities.origins.some((o) => o === "mock" || o === "replay") && run.canSpend !== true) {
+      problems.push(
+        "capabilities.operations.run offers no mode: it cannot spend, so it offers no live mode, and capabilities.origins lists neither mock nor replay",
+      );
     }
-    const destination = assess.destination as { kind?: unknown; name?: unknown } | undefined;
-    if (destination !== undefined) {
-      if (destination.kind === "hosted") {
-        if (!nonBlank(destination.name)) {
-          problems.push("capabilities.operations.assess.destination is hosted and must name the destination");
-        }
-      } else if (destination.kind !== "local") {
-        problems.push('capabilities.operations.assess.destination.kind must be "local" or "hosted"');
-      }
-    }
-  } else if (typeof adapter.assess === "function") {
-    problems.push("the adapter has an assess method but capabilities.operations.assess is not declared");
   }
   if (!Array.isArray(capabilities.origins) || capabilities.origins.length === 0) {
     problems.push("capabilities.origins must list the origins the adapter's evidence can carry");

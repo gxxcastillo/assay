@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { compare } from "@assay/compare";
-import type { AnyRecord, AssessmentRecord, EvaluationRecord, SourceRecord } from "@assay/records";
+import type {
+  AnyRecord,
+  AssessmentRecord,
+  EvaluationRecord,
+  ReassessmentAttempt,
+  SourceRecord,
+} from "@assay/records";
 import { importFromAdapter, referenceAdapter, writeFrameworkRun } from "@assay/testing";
 import { useWorkspace } from "@assay/testing/workspace";
 import { DispatchRefusedError, InvalidAssessOutputError, recordAssessment, rescore } from "../src/index";
@@ -124,7 +130,7 @@ describe("recording an assessment that was computed elsewhere", () => {
       decision: "allowed",
       spend: { state: "not_required" },
     });
-    expect(attempt.attempt.operation?.artifacts).toHaveLength(6);
+    expect((attempt.attempt.operation as ReassessmentAttempt).artifacts).toHaveLength(6);
 
     const again = await recordAssessment(
       other,

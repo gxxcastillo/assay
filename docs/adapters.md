@@ -4,7 +4,7 @@ An adapter translates one project's saved files into Assay records. It lives in 
 
 ## What an adapter is
 
-The contract (its fields, the duties of `import`, capability declarations, and the contract version) is specified in [the adapter contract as built](../spec/interfaces.md#the-adapter-contract-as-built). In short: the adapter declares its name, version, the source versions it reads, what it can do and which origins its evidence carries, and the meaning of each metric; its operation `import` reads a source location and returns plain records; an adapter may also offer `assess` (below). It never touches the store, and an adapter that does not declare that it spends or transmits evidence never calls a paid or hosted service.
+The contract (its fields, the duties of `import`, capability declarations, and the contract version) is specified in [the adapter contract as built](../spec/interfaces.md#the-adapter-contract-as-built). In short: the adapter declares its name, version, the source versions it reads, what it can do and which origins its evidence carries, and the meaning of each metric; its operation `import` reads a source location and returns plain records; an adapter may also offer `assess` and `run` (below). It never touches the store, and an adapter that does not declare that it spends or transmits evidence never calls a paid or hosted service.
 
 A module exports the adapter, or a factory for one:
 
@@ -39,7 +39,7 @@ The conformance suite is one set of checks every adapter must pass. It registers
 - yields one execution when the same source is read from two locations;
 - emits the same records every time;
 - and, when you supply a way to alter a source, keeps an altered copy as a conflict;
-- and, only if it declares `assess`, passes seven more checks (see [Offering `assess`](#offering-assess)).
+- and, only if it declares `assess`, passes seven more checks (see [Offering `assess`](#offering-assess)), and, only if it declares `run`, four more (see [Offering `run`](#offering-run)).
 
 Fixtures must be invented data, never real evidence.
 
@@ -101,6 +101,46 @@ registerConformance(adapter, { valid, unsupportedVersion, alter, assess: { evalu
 ```
 
 The seven checks: the records are accepted by the store; equal input gives equal records; the request is not mutated; altered bytes are refused (or never scored; the check alters a copy of your valid source of its own, so it never touches your fixtures); every handed trial is scored or listed as unassessed with a reason; the assessment is new, with its own evaluator identity; and usage is present exactly when `canSpend` is declared. `@assay/testing` has a reference `assess` (a deterministic rescore under corrected checks) and `syntheticJudgeAdapter` (a spending, model-style scorer that calls nothing, for proving gating and recording).
+
+## Offering `run`
+
+`run` delegates to the project's own runner. Offer it only if the project has a runner that Assay may start and that writes files your `import` already reads. The runner is used as it always is; `run` says where its files are and how the run ended. Assay does the rest: it checks the request, runs the dispatch gate, calls you, checks what you return, reads the files back through your own `import`, and stores them with an attempt record. You never see the store, and you return no records.
+
+Declare it, and implement it, together (`defineAdapter` refuses one without the other):
+
+```ts
+capabilities: {
+  operations: {
+    import: { canSpend: false },
+    // A runner that cannot spend offers mock and replay runs only. One that can also says whether it
+    // honors the project's spend control, and then needs the live origin among its origins.
+    run: { canSpend: true, spendControl: "supported" },
+  },
+  origins: ["live", "mock", "replay"], // the modes offered follow these; capture says when evidence is persisted
+  capture: "incremental", // or "end_of_run"
+},
+async run(request) {
+  // request: { project, suite, mode, capUsd?, runId?, output?, replayFrom?, options, signal? }
+  return { outcome: "completed", locations: [runDirectory], summary: {}, warnings: [] /*, reason, usage */ };
+},
+```
+
+What `run` must do:
+
+- **Honor the mode.** A `mock` or `replay` request never makes a live call, and the records your `import` yields for its files carry that origin (Assay refuses files that do not). A `live` request arrives only authorized, with `capUsd` (a positive number the person supplied), and only for an adapter that declares `spendControl: "supported"`. Honor the cap, or throw a `RunRefusedError` before spending; never run a live request uncapped.
+- **Replay from what you are given.** `replayFrom` is a list of your own locations (opaque to Assay). Assay has already imported each through your `import` (and judged it as it judges your runner's own files: valid records, exactly one source record, no operation stated), so your replay's `import` must emit `derivedFrom` for each replayed trial, linking it to its original observation, and a replay of a trial with no saved result fails that trial (it does not call anything).
+- **Write where you are told.** `output` is the directory to write your run directory under; without one use your own default location, or throw a `RunRefusedError` if you have none. Honor `runId` when your runner lets it be chosen. Do not overwrite an existing run.
+- **Report how it ended.** `outcome` is `completed`, `interrupted` (stopped, or `signal` aborted), or `failed`, with a `reason` for the last two. `locations` are the run directories your `import` accepts: one at least for a completed run. For an unfinished run with `capture: "incremental"` report what you wrote (Assay imports it and the stored run says it did not complete). With `capture: "end_of_run"` an unfinished run persisted nothing; report none, and Assay says nothing was preserved. Do not report files you did not persist.
+- **Report usage if you can spend.** `usage: { calls, inputTokens?, outputTokens?, cost }` (zero calls included), required when `canSpend` and absent otherwise. A mock or replay run's cost is `not_billed`. A paid call dispatched whose outcome is not known makes the cost `unknown` with a reason; it is never zero. Your records must say it too: a call with status `unknown` for the call whose outcome was not recorded.
+- **Throw only what you mean.** A thrown `RunRefusedError(reason)` is a refusal (the project's rules, a suite you do not know). Any other throw is reported as a fault in the runner, and a live run's spend as unknown.
+
+Add `run` to your conformance fixtures so the suite knows what to run (a suite and options that make a small, fast, invented mock run):
+
+```ts
+registerConformance(adapter, { valid, unsupportedVersion, alter, run: { suite: "answers", options: { scenarios: 2 } } });
+```
+
+The four checks: `run` is declared consistently (the method and the declaration agree; a runner that can spend says whether it honors spend control); a mock run completes, its output imports, a second import and an import of a copy are no-ops, and no call of a mock run has another origin; a live request is refused by the gate before the runner is called unless it is authorized, capped, and supported (the suite never makes a live request of your adapter, so it spends nothing); and a replay with nothing to replay from is refused by your runner. Not checked: the cap and abort behavior of a live run, a replay's links to its originals, and unfinished runs. `@assay/testing` has a reference `run` (a synthetic runner that writes invented files and calls nothing) that shows all of them.
 
 ### Depending on the packages from another repository
 

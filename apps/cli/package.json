@@ -15,6 +15,7 @@
     "@assay/compare": "workspace:*",
     "@assay/inspect": "workspace:*",
     "@assay/records": "workspace:*",
+    "@assay/run": "workspace:*",
     "@assay/store": "workspace:*"
   },
   "devDependencies": {

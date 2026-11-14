@@ -4,8 +4,12 @@ import { basename, join } from "node:path";
 import {
   assessCoverageProblems,
   defineAdapter,
+  isRunRefused,
   isUnsupportedSourceVersion,
+  offeredRunModes,
   parseAssessOutput,
+  parseRunOutput,
+  runDispatchDecision,
 } from "@assay/adapter-contract";
 import type {
   Adapter,
@@ -14,6 +18,7 @@ import type {
   AssessedTrial,
   EvaluatorReference,
   ImportOutput,
+  RunRequest,
 } from "@assay/adapter-contract";
 import { readArtifact } from "@assay/artifacts";
 import { canonicalJson, digestJson, recordId, validateRecord } from "@assay/records";
@@ -58,6 +63,12 @@ export interface ConformanceFixtures {
    * settings), so the suite can rescore the valid source it imports.
    */
   readonly assess?: { readonly evaluator: EvaluatorReference; readonly settings?: Json };
+  /**
+   * Required when the adapter declares `run`: a suite its runner can run in mock mode (no spend, no
+   * network) and the adapter-specific options that make the run small and quick. The suite and options
+   * are invented data like every other fixture.
+   */
+  readonly run?: { readonly suite: string; readonly options?: Json };
 }
 
 export const CHECK_NAMES = [
@@ -84,12 +95,25 @@ export const ASSESS_CHECK_NAMES = [
   "assess honors the declared canSpend",
 ] as const;
 export type AssessCheckName = (typeof ASSESS_CHECK_NAMES)[number];
-export type CheckName = ImportCheckName | AssessCheckName;
 
-/** The checks that apply to an adapter: the import checks, and the assess checks when it declares `assess`. */
+/** Registered only for an adapter that declares `run`. None of them makes a live call or spends. */
+export const RUN_CHECK_NAMES = [
+  "run is declared consistently",
+  "a mock run completes and its output imports as a direct import would",
+  "a live request is refused before the runner is called unless it is authorized, capped, and supported",
+  "a replay request with nothing to replay from is refused",
+] as const;
+export type RunCheckName = (typeof RUN_CHECK_NAMES)[number];
+export type CheckName = ImportCheckName | AssessCheckName | RunCheckName;
+
+/**
+ * The checks that apply to an adapter: the import checks, the assess checks when it declares
+ * `assess`, and the run checks when it declares `run`.
+ */
 export const checkNamesFor = (adapter: Adapter): readonly CheckName[] => [
   ...CHECK_NAMES,
   ...(adapter.capabilities?.operations?.assess === undefined ? [] : ASSESS_CHECK_NAMES),
+  ...(adapter.capabilities?.operations?.run === undefined ? [] : RUN_CHECK_NAMES),
 ];
 
 export interface CheckResult {
@@ -420,6 +444,180 @@ const ASSESS_CHECKS: Record<AssessCheckName, Check> = {
 const isAssessCheck = (name: CheckName): name is AssessCheckName =>
   (ASSESS_CHECK_NAMES as readonly string[]).includes(name);
 
+const isRunCheck = (name: CheckName): name is RunCheckName =>
+  (RUN_CHECK_NAMES as readonly string[]).includes(name);
+
+// ---------------------------------------------------------------------------------------------
+// The run checks. A check never makes a live request of the adapter: an adapter that got the gate
+// wrong would spend. The live check judges the declaration through the same pure gate Assay uses.
+// ---------------------------------------------------------------------------------------------
+
+function runFixture(session: Session): NonNullable<ConformanceFixtures["run"]> {
+  const fixture = session.fixtures.run;
+  if (fixture === undefined) {
+    throw new Error(
+      "the adapter declares run, so the conformance fixtures must name a suite to run in mock mode (fixtures.run)",
+    );
+  }
+  return fixture;
+}
+
+function mockRequest(session: Session): RunRequest {
+  const fixture = runFixture(session);
+  return {
+    project: session.project,
+    suite: fixture.suite,
+    mode: "mock",
+    output: session.directory(),
+    options: fixture.options ?? {},
+  };
+}
+
+const RUN_CHECKS: Record<RunCheckName, Check> = {
+  async "run is declared consistently"(session) {
+    const { adapter } = session;
+    const problems: string[] = [];
+    const declaration = adapter.capabilities.operations.run;
+    if (declaration === undefined || typeof adapter.run !== "function") {
+      return ["run must be declared and implemented together"];
+    }
+    try {
+      defineAdapter(adapter);
+    } catch (error) {
+      problems.push(messageOf(error));
+    }
+    const modes = offeredRunModes(adapter);
+    if (modes.length === 0) problems.push("the declaration offers no run mode");
+    if (declaration.canSpend && declaration.spendControl === undefined) {
+      problems.push("run can spend and declares no spendControl");
+    }
+    if (!declaration.canSpend && modes.includes("live")) {
+      problems.push("run offers a live mode but declares that it cannot spend");
+    }
+    try {
+      runFixture(session);
+    } catch (error) {
+      problems.push(messageOf(error));
+    }
+    return problems;
+  },
+
+  async "a mock run completes and its output imports as a direct import would"(session) {
+    const { adapter } = session;
+    if (!offeredRunModes(adapter).includes("mock")) return [];
+    const declaration = adapter.capabilities.operations.run;
+    if (declaration === undefined || adapter.run === undefined) return [];
+    const problems: string[] = [];
+    const request = mockRequest(session);
+    const output = await adapter.run(request);
+    const parsed = parseRunOutput(request, declaration, adapter.capabilities.capture, output);
+    if (!parsed.ok) return [...parsed.problems];
+    if (parsed.outcome !== "completed") {
+      problems.push(
+        `a mock run of the fixture suite ended ${parsed.outcome}${parsed.reason === undefined ? "" : ` (${parsed.reason})`}`,
+      );
+    }
+    const store = session.store();
+    for (const location of parsed.importable) {
+      const read = await session.read(location);
+      const sources = sourceOf(read.records);
+      if (sources.length !== 1)
+        problems.push(`${location} yielded ${sources.length} source records, not one`);
+      for (const record of read.records) {
+        const result = validateRecord(record);
+        if (!result.ok)
+          problems.push(`${location}: ${result.issues[0]?.path || "(record)"}: ${result.issues[0]?.message}`);
+        if (record.kind === "observation") {
+          const origins = new Set(record.calls.map((c) => c.origin));
+          if (origins.size > 0 && (origins.size !== 1 || !origins.has("mock"))) {
+            problems.push(`a mock request produced calls with origin ${[...origins].join(", ")}`);
+          }
+        }
+      }
+      if (problems.length > 0) return problems;
+      const first = await importFromAdapter(store, adapter, { location, importedAt: session.importedAt() });
+      if (first.stored === 0) problems.push(`importing ${location} stored nothing`);
+      const before = canonicalJson(store.counts());
+      const again = await importFromAdapter(store, adapter, { location, importedAt: session.importedAt() });
+      if (again.stored !== 0 || again.conflicts !== 0) {
+        problems.push(
+          `importing the run's files a second time stored ${again.stored} and conflicted ${again.conflicts} records; a delegated run and a direct import of the same files must be one piece of evidence`,
+        );
+      }
+      const copied = await importFromAdapter(store, adapter, {
+        location: session.copy(location),
+        importedAt: session.importedAt(),
+      });
+      if (copied.stored !== 0 || copied.conflicts !== 0) {
+        problems.push(
+          "importing a copy of the run's files stored or conflicted records; it must change nothing",
+        );
+      }
+      if (canonicalJson(store.counts()) !== before)
+        problems.push("importing the run's files again changed the store's counts");
+    }
+    return problems;
+  },
+
+  async "a live request is refused before the runner is called unless it is authorized, capped, and supported"(
+    session,
+  ) {
+    const { adapter } = session;
+    const declaration = adapter.capabilities.operations.run;
+    if (declaration === undefined) return [];
+    const problems: string[] = [];
+    const decide = (spend?: { authorized: boolean; capUsd?: number }) =>
+      runDispatchDecision({ declaration, mode: "live", permission: { allowed: true }, spend });
+    if (!offeredRunModes(adapter).includes("live")) {
+      if (declaration.canSpend) {
+        problems.push("run can spend but offers no live mode (its origins do not include live)");
+      }
+      return problems;
+    }
+    const unauthorized = decide();
+    if (unauthorized.allowed) {
+      problems.push("a live request with no authorization and no cap passed the gate");
+    } else {
+      const checks = unauthorized.refusals.map((r) => r.check);
+      for (const wanted of ["spend_authorization", "spend_cap"] as const) {
+        if (!checks.includes(wanted))
+          problems.push(`a live request with no authorization and no cap was not refused for ${wanted}`);
+      }
+    }
+    if (decide({ authorized: false, capUsd: 1 }).allowed)
+      problems.push("a cap alone authorized a live request");
+    if (decide({ authorized: true }).allowed) problems.push("a live request with no cap passed the gate");
+    const supported = declaration.spendControl === "supported";
+    if (decide({ authorized: true, capUsd: 1 }).allowed !== supported) {
+      problems.push(
+        supported
+          ? "an authorized, capped live request was refused although the adapter supports the project's spend control"
+          : "an authorized, capped live request passed although the adapter does not support the project's spend control",
+      );
+    }
+    return problems;
+  },
+
+  async "a replay request with nothing to replay from is refused"(session) {
+    const { adapter } = session;
+    if (!offeredRunModes(adapter).includes("replay") || adapter.run === undefined) return [];
+    const fixture = runFixture(session);
+    const request: RunRequest = {
+      project: session.project,
+      suite: fixture.suite,
+      mode: "replay",
+      output: session.directory(),
+      options: fixture.options ?? {},
+    };
+    try {
+      await adapter.run(request);
+    } catch (error) {
+      return isRunRefused(error) ? [] : [`refused, but not with a RunRefusedError: ${messageOf(error)}`];
+    }
+    return ["a replay request with no replayFrom was run instead of refused"];
+  },
+};
+
 const CHECKS: Record<ImportCheckName, Check> = {
   async "declares a compatible contract and capabilities"({ adapter }) {
     try {
@@ -688,7 +886,12 @@ export async function checkAdapter(
     }
     const session = new Session(adapter, fixtures, options.project ?? "conformance");
     try {
-      const problems = await (isAssessCheck(name) ? ASSESS_CHECKS[name] : CHECKS[name])(session);
+      const check = isAssessCheck(name)
+        ? ASSESS_CHECKS[name]
+        : isRunCheck(name)
+          ? RUN_CHECKS[name]
+          : CHECKS[name as ImportCheckName];
+      const problems = await check(session);
       results.push({ name, ok: problems.length === 0, problems, skipped: false });
     } catch (error) {
       results.push({ name, ok: false, problems: [`threw: ${messageOf(error)}`], skipped: false });

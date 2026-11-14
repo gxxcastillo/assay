@@ -1,6 +1,6 @@
-import { observationOrigin } from "@assay/records";
+import { isIndependentRepetition, observationOrigin } from "@assay/records";
 import type { Call, ObservationRecord } from "@assay/records";
-import type { CallTotals, OriginSummary, OutcomeCounts } from "./types";
+import type { CallTotals, LineageCounts, OriginSummary, OutcomeCounts } from "./types";
 
 const MICRODOLLAR = 1_000_000;
 
@@ -62,4 +62,10 @@ export function originOf(observations: readonly ObservationRecord[]): OriginSumm
   if (origins.size === 0) return "none";
   const [only] = origins;
   return origins.size === 1 && only !== undefined ? only : "mixed";
+}
+
+/** How many trials derive from another observation (reused or replayed) and how many are independent. */
+export function countLineage(observations: readonly ObservationRecord[]): LineageCounts {
+  const independent = observations.filter(isIndependentRepetition).length;
+  return { derived: observations.length - independent, independent };
 }

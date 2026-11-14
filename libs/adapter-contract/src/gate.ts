@@ -1,7 +1,7 @@
 // The dispatch gate: a pure check that runs before Assay asks an adapter to do anything beyond
-// reading saved files. Nothing is dispatched in this version; the gate exists so that the first
-// operation that can spend or transmit has a single, tested place to be refused. Each refusal states
-// its reason, and all applicable refusals are reported together.
+// reading saved files (a reassessment, a delegated run). It is the single, tested place where an
+// operation that can spend or transmit is refused. Each refusal states its reason, and all
+// applicable refusals are reported together.
 
 /** Whether the project's protocol and access rules allow the operation. The gate cannot assume yes. */
 export type Permission = { readonly allowed: true } | { readonly allowed: false; readonly reason: string };
@@ -18,6 +18,13 @@ export interface SpendDispatch {
    * it. Assay never runs a spending operation uncapped on the strength of authorization alone.
    */
   readonly projectControl: "supported" | "unsupported";
+  /**
+   * Whether the operation also needs a positive cap supplied by the user (a live run does; a
+   * reassessment only passes one when it has it). Read only when `canSpend` is true.
+   */
+  readonly capRequired?: boolean;
+  /** The cap the user supplied, in USD. Counts only when it is a finite number above zero. */
+  readonly capUsd?: number;
 }
 
 export interface DispatchRequest {
@@ -33,7 +40,8 @@ export interface DispatchRequest {
   readonly spend?: SpendDispatch;
 }
 
-export type RefusalCheck = "permission" | "destination_opt_in" | "spend_authorization" | "spend_control";
+export type RefusalCheck =
+  "permission" | "destination_opt_in" | "spend_authorization" | "spend_cap" | "spend_control";
 
 export interface Refusal {
   readonly check: RefusalCheck;
@@ -50,7 +58,8 @@ export type DispatchDecision =
  * - A hosted destination additionally needs that destination's per-project opt-in; a local one needs
  *   none.
  * - An operation that can spend additionally needs explicit authorization and a supported project
- *   spend control; one that cannot spend needs neither.
+ *   spend control (and, when `spend.capRequired`, a positive cap the user supplied); one that cannot
+ *   spend needs none of them.
  *
  * A local deterministic operation therefore passes with permission alone.
  */
@@ -77,6 +86,16 @@ export function evaluateDispatch(request: DispatchRequest): DispatchDecision {
       refusals.push({
         check: "spend_authorization",
         reason: `${operation} can spend money and was not explicitly authorized to`,
+      });
+    }
+    const cap = request.spend?.capUsd;
+    if (
+      request.spend?.capRequired === true &&
+      !(typeof cap === "number" && Number.isFinite(cap) && cap > 0)
+    ) {
+      refusals.push({
+        check: "spend_cap",
+        reason: `${operation} can spend money and was given no positive spend cap, so it cannot be run capped`,
       });
     }
     if (request.spend?.projectControl !== "supported") {

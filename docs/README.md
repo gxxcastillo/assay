@@ -8,6 +8,7 @@ Assay's own tests use invented fixtures only. Adapters live in the project they 
 - [Commands](commands.md): what each command prints, how to read a comparison, and when each fails.
 - [Store](store.md): where evidence is kept, access restriction, and the guarantees around imports.
 - [Adapters and the conformance suite](adapters.md): what a project writes, and the check every adapter must pass.
+- [Vendoring Assay into a project](vendoring.md): taking, updating, and verifying a committed snapshot of Assay's packages.
 
 ## Install and run
 

@@ -30,6 +30,15 @@ The comparison used the same existing Sobremesa and Pho evidence and asked:
 
 Adopting directly, wrapping one platform, and building a custom store were separate outcomes; building was chosen. A backend-agnostic abstraction or multiple-backend support is not worthwhile.
 
+## Assay packages inside consumer repositories
+
+**Decided 2026-11-15 (Gabriel):** the Assay packages used by Sobremesa and Pho live inside
+those existing repositories. Each checkout must carry the Assay code it needs. Assay remains
+the upstream implementation; project-specific adapters remain in their consuming repos.
+
+The proposed implementation is a committed source snapshot registered as local workspaces,
+with explicit provenance and an update procedure. Registry publication is outside this work.
+
 ## Open design choices
 
 | Question | Tradeoff and current leaning |

@@ -24,6 +24,8 @@ export interface UnitOptions {
   /** Changes the content of one observation (and so of the unit as a whole). */
   readonly alter?: boolean;
   readonly scenarios?: readonly string[];
+  /** Whether Assay holds the artifact bytes. Default `referenced`. */
+  readonly custody?: "captured" | "referenced";
 }
 
 export interface Unit {
@@ -89,7 +91,7 @@ export function unit(options: UnitOptions = {}): Unit {
         name,
         contentDigest: digestOf(`${runId}/${name}`),
         size: 100,
-        custody: "referenced",
+        custody: options.custody ?? "referenced",
         locator: `${locator}/${name}`,
         source: sourceId,
       };

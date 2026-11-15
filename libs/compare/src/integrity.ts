@@ -16,6 +16,8 @@ import type { Side } from "./types";
 //       conflicting stored versions                        conflicting_versions
 //     an evaluation judged another version of its trial    evaluation_of_other_version
 //     a member trial outside the assessment's scope        member_out_of_scope
+//     an output the trial's judgments rest on was a copy
+//       the user deleted                                   evidence_deleted
 //   already decided per case and criterion by their own rules (no extra gate here)
 //     a run whose record is not stored (no digest coverage,
 //       so no case's input is known to be the same)       run_not_stored
@@ -36,6 +38,12 @@ export function caseIntegrity(side: ResolvedSide, name: Side, data: CaseData): s
     (u) => u.member !== undefined && u.member.evaluation.observation !== u.observation.id,
   ).length;
   if (other > 0) parts.push(`${other} evaluation(s) judging another stored version of their trial`);
+  const deleted = data.units.filter((u) => u.deletedOutputs > 0).length;
+  if (deleted > 0) {
+    parts.push(
+      `${deleted} observation(s) whose saved output was deleted, so the judgment can no longer be checked against it`,
+    );
+  }
   const outside = side.units.filter((u) => !u.inScope && u.caseKey === data.caseKey).length;
   if (outside > 0) {
     parts.push(

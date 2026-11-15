@@ -1,8 +1,8 @@
 # Assay user documentation
 
-Assay records evaluation evidence from existing projects and lets you inspect it: which run, which configuration, which code state, what it cost, what failed, what was assessed and by whom. What runs today is the record-and-inspect core and comparison: `import`, `list`, `show`, `compare`, `rescore`, `restrict`, `unrestrict`. `rescore` scores saved outputs again through the project's adapter, behind a dispatch gate, and records the result as a new assessment beside the original (the library is `@assay/assess`); running through Assay is not implemented (see the [specification](../spec/README.md) for the intended design).
+Assay records evaluation evidence from existing projects and lets you inspect it: which run, which configuration, which code state, what it cost, what failed, what was assessed and by whom. What runs today: `import`, `list`, `show`, and `compare` (record, inspect, and compare); `rescore` (score saved outputs again through the project's adapter, behind a dispatch gate, as a new assessment beside the original; the library is `@assay/assess`); `run` (delegate a run to the project's own runner through its adapter, behind the same gate, and store what it wrote; the library is `@assay/run`); `export` (write selected evidence, with its relationships, as a bundle in a local file; the library is `@assay/export`); and the data controls: `restrict` and `unrestrict` (refuse to show or export a project's evidence), `delete` (delete Assay's own captured copy of an artifact), and `destination enable` and `destination disable` (the per-project opt-in for a hosted destination, off by default). `show` with no argument states a project's controls. Nothing hosted is implemented: there is no hosted transport, and Assay has no network code. See the [specification](../spec/README.md) for the intended design.
 
-Everything here has been exercised on invented fixtures only. No adapter for a real project exists yet; adapters live in the project they read, not in this repository.
+Assay's own tests use invented fixtures only. Adapters live in the project they read, not in this repository.
 
 - [Configuration](configuration.md): the project file that names the adapter and the sources.
 - [Commands](commands.md): what each command prints, how to read a comparison, and when each fails.
@@ -32,10 +32,14 @@ assay show 2030-03-01-alpha --arm A1-terse
 assay show 2030-03-01-alpha --json
 assay compare --baseline assessment:sha256:<id> --candidate assessment:sha256:<id>
 assay rescore assessment:sha256:<id> --label corrected --evaluator gates@4
+assay export --run 2030-03-01-alpha --to /private/place/evidence.json
+assay show                             # restriction, hosted opt-in, where Assay keeps its copies
 ```
 
 `compare` takes two assessment ids as printed by `list`. It reports what can be said about the pair, flags what limits it, and labels nothing as an improvement or a regression: a project's comparison policy is a library input and the command line has no way to supply one. See [commands](commands.md#assay-compare---baseline-assessment---candidate-assessment).
 
 `rescore` asks the project's adapter to score an assessment's saved outputs again and stores the result as a new assessment; the original is never changed. See [commands](commands.md#assay-rescore-assessment---label-text---evaluator-idrevision).
 
-Assay itself contacts no network service. Importing reads files and writes the local store. Only `rescore` runs anything of the project's (the adapter's scorer), and it spends money only when you pass `--authorize-spend` and the adapter declares that it can; a scorer that would send evidence to a hosted service is refused.
+`export` writes a bundle of the evidence you select to a file you name, never inside a git repository unless you say so, never from a restricted project, and never with the artifacts' bytes: the bundle says which artifacts it names and whether each can still be had, and says it is not self-contained when it names any. See [commands](commands.md#assay-export).
+
+Assay itself contacts no network service. Importing reads files and writes the local store. Only `rescore` and `run` run anything of the project's (the adapter's scorer, or its runner), and they spend money only when you pass `--authorize-spend` (a live run also needs `--spend-cap`) and the adapter declares that it can; one that would send evidence to a hosted service is refused unless you enabled that destination for the project with `assay destination enable`.

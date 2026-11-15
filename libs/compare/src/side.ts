@@ -46,6 +46,12 @@ export interface Unit {
   readonly inScope: boolean;
   readonly observation: Versioned<ObservationRecord>;
   readonly member: Member | undefined;
+  /**
+   * How many of the observation's output artifacts are copies the user deleted. The judgments of the
+   * trial were made on those outputs and can no longer be checked against them, so evidence resting
+   * on them is not intact.
+   */
+  readonly deletedOutputs: number;
 }
 
 export interface ResolvedSide {
@@ -262,6 +268,7 @@ export function resolveSide(
     });
   }
 
+  const deleted = new Set(store.deletions().map((d) => d.artifact));
   const units: Unit[] = [...byIdentity.values()]
     .map((observation) => ({
       identity: observation.identity,
@@ -269,6 +276,7 @@ export function resolveSide(
       inScope: !outOfScope.has(observation.identity),
       observation,
       member: members.get(observation.identity),
+      deletedOutputs: observation.record.outputs.filter((o) => deleted.has(o.artifact)).length,
     }))
     .sort(
       (a, b) =>

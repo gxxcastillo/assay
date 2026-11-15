@@ -27,7 +27,7 @@ import {
 } from "./errors";
 import { frozenCopy, handedTrials, loadEvidence, readBasis, verifyOutputs } from "./evidence";
 import type { Basis, Evidence } from "./evidence";
-import { dispatchGate } from "./gate";
+import { dispatchGate, optedInOf } from "./gate";
 import { protocolStatements } from "./protocol";
 import type { AssessmentOutcome, RecordAssessmentRequest, RescoreRequest } from "./types";
 
@@ -76,7 +76,7 @@ function permit(
   request: Pick<RescoreRequest, "assessment" | "spend" | "optedInDestinations">,
 ): { readonly read: Basis; readonly destination: Destination } {
   const access = store.checkAccess("assess");
-  const optedIn = request.optedInDestinations ?? [];
+  const optedIn = optedInOf(store, request.optedInDestinations);
   if (!access.allowed) {
     // Evidence cannot be read while restricted, so the protocol is unknown; every other reason still counts.
     dispatchGate({

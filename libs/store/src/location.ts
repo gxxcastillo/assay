@@ -72,12 +72,21 @@ function findRepositoryAncestor(path: string): string | undefined {
 }
 
 /**
+ * The git repository or memory directory `path` lies inside, judged on the path as written and on
+ * where it really lies once symbolic links are resolved; undefined when it lies inside none. The one
+ * rule behind both the default store location and where an export may be written.
+ */
+export function repositoryContaining(path: string): string | undefined {
+  return findRepositoryAncestor(resolve(path)) ?? findRepositoryAncestor(resolveThroughLinks(path));
+}
+
+/**
  * Throws when `path` is inside a git repository or inside a `.agents` directory, judged both on the
  * path as written and on where it really lies once symbolic links are resolved, so a link into a
  * work tree is refused too.
  */
 export function assertOutsideRepositories(path: string): void {
-  const inside = findRepositoryAncestor(resolve(path)) ?? findRepositoryAncestor(resolveThroughLinks(path));
+  const inside = repositoryContaining(path);
   if (inside !== undefined) {
     throw new StoreLocationError(
       `store location ${path} is inside ${inside}, a repository or memory directory; evidence must stay outside every repository (set XDG_DATA_HOME elsewhere or pass an explicit store path)`,

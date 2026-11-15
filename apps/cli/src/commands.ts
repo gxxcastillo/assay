@@ -3,41 +3,47 @@ import { SelectionNotReadError, compare } from "@assay/compare";
 import { run } from "@assay/run";
 import type { DelegatedRunRequest, RunStoreSource } from "@assay/run";
 import {
+  emptyControls,
   emptyListing,
   inspectAssessment,
   inspectRun,
   listProject,
+  projectControls,
   resolveSubject,
   summarizeImport,
 } from "@assay/inspect";
 import type { AssessmentRecord, Json, RecordId } from "@assay/records";
 import { resolve } from "node:path";
-import { openExistingStore, openStore } from "@assay/store";
 import type { Selection, Store } from "@assay/store";
 import { CliError, EXIT, errorEnvelope } from "./errors";
 import { DEFAULT_CASES, formatComparison } from "./format-compare";
+import { controlsLines } from "./format-data";
 import { formatAssessment, formatImport, formatListing, formatRun } from "./format";
 import { formatRescore } from "./format-rescore";
 import { formatDelegatedRun } from "./format-run";
 import type { RunView } from "./format-run";
 import type { RescoreView, ScorerView } from "./format-rescore";
 import type { Io } from "./io";
-import { loadAdapter, loadProject, runLocation, sourceLocation, storePathFor } from "./project";
-import type { Project } from "./project";
+import {
+  context,
+  openExisting,
+  openExistingForWrite,
+  openExistingOrOlder,
+  openOwn,
+  printJson,
+} from "./context";
+import type { DataOptions } from "./data-commands";
+import { loadAdapter, runLocation, sourceLocation } from "./project";
 import { guardAssess, parseCap, parseEvaluator, parseSettings, parseSpend } from "./rescore-options";
 
 // One function per command. Each reads its options, finds the project, calls the libraries, and
 // prints. The rules (identity, conflicts, access, verification, counting) are all in the libraries.
 
-export interface Options {
-  readonly config: string | undefined;
-  readonly store: string | undefined;
-  readonly json: boolean;
+export interface Options extends DataOptions {
   readonly arm: string | undefined;
   readonly artifacts: boolean;
   readonly members: boolean;
   readonly trials: boolean;
-  readonly reason: string | undefined;
   readonly baseline: string | undefined;
   readonly candidate: string | undefined;
   readonly select: readonly string[];
@@ -52,30 +58,6 @@ export interface Options {
   readonly runId: string | undefined;
   readonly output: string | undefined;
   readonly runOptions: string | undefined;
-}
-
-const printJson = (io: Io, value: unknown): void => io.stdout(`${JSON.stringify(value, null, 2)}\n`);
-
-interface Context {
-  readonly project: Project;
-  readonly storePath: string;
-}
-
-function context(io: Io, options: Options): Context {
-  const project = loadProject(io, options.config);
-  return { project, storePath: storePathFor(io, project, options.store) };
-}
-
-function openOwn(ctx: Context): Store {
-  return openStore({ project: ctx.project.config.project, path: ctx.storePath });
-}
-
-/**
- * Opens the store without creating or initializing anything; `undefined` when the project has none
- * yet. A blank or foreign file at the path is refused as "not an Assay store", never initialized.
- */
-function openExisting(ctx: Context): Store | undefined {
-  return openExistingStore({ project: ctx.project.config.project, path: ctx.storePath });
 }
 
 export async function importCommand(io: Io, options: Options, source: string): Promise<number> {
@@ -122,9 +104,13 @@ export async function listCommand(io: Io, options: Options): Promise<number> {
   const store = openExisting(ctx);
   try {
     const listing = store === undefined ? emptyListing(ctx.project.config.project) : listProject(store);
+    const controls = store === undefined ? emptyControls(ctx.project.config.project) : projectControls(store);
     if (options.json)
-      printJson(io, { store: { path: ctx.storePath, exists: store !== undefined }, ...listing });
-    else io.stdout(formatListing(listing, { path: ctx.storePath, exists: store !== undefined }));
+      printJson(io, { store: { path: ctx.storePath, exists: store !== undefined }, controls, ...listing });
+    else
+      io.stdout(
+        formatListing(listing, { path: ctx.storePath, exists: store !== undefined }, controlsLines(controls)),
+      );
     return 0;
   } finally {
     store?.close();
@@ -330,7 +316,9 @@ export async function rescoreCommand(io: Io, options: Options, assessment: strin
   const spend = parseSpend(options.authorizeSpend, options.spendCap);
 
   const ctx = context(io, options);
-  const store = openExisting(ctx);
+  // A rescore writes an assessment, so it is the point at which an older store is upgraded; a
+  // restricted project is refused first, before that upgrade.
+  const store = openExistingForWrite(ctx, "assess");
   if (store === undefined) {
     throw new CliError(
       EXIT.notFound,
@@ -357,8 +345,9 @@ export async function rescoreCommand(io: Io, options: Options, assessment: strin
     } catch (loadFailure) {
       throw loadFailureOrRefusal(store, subject.id, loadFailure);
     }
-    // The clock is read here and nowhere else; the library takes the time as given. No hosted
-    // destination is passed as enabled: the configuration has no setting for one.
+    // The clock is read here and nowhere else; the library takes the time as given. The hosted
+    // destinations the project opted into are held in its store, which the library reads itself; the
+    // CLI names none for this call alone.
     const assessedAt = io.now().toISOString();
     const outcome = await rescore(store, guardAssess(adapter), {
       assessment: subject.id,
@@ -441,7 +430,8 @@ function interruptedTwice(
  * history. The command line, a restricted project, the adapter's declaration, and the dispatch gate
  * are judged before the runner is called. The store is created only when something is about to be
  * stored (the earlier runs a replay draws from, or the files the runner left), so a refusal by the
- * adapter, a crash, or a run that preserved nothing leaves no store behind; a replay imports its
+ * adapter, a crash, or a run that preserved nothing leaves no store behind (and an older store as it
+ * was; it is upgraded when something is first stored); a replay imports its
  * earlier runs first, and they stay if the run then fails, which the error says.
  */
 export async function runCommand(io: Io, options: Options, suite: string): Promise<number> {
@@ -460,7 +450,7 @@ export async function runCommand(io: Io, options: Options, suite: string): Promi
       : undefined;
 
   const ctx = context(io, options);
-  const existing = openExisting(ctx);
+  const existing = openExistingOrOlder(ctx, "assess");
   let created: Store | undefined;
   let touched = false;
   const closed = new Set<Store>();
@@ -574,7 +564,7 @@ export async function restrictCommand(io: Io, options: Options): Promise<number>
     else {
       io.stdout(
         `project ${store.project} is now access-restricted: ${restriction?.reason ?? options.reason}\n` +
-          "list and show refuse to display its evidence until the restriction is lifted (assay unrestrict)\n",
+          "list, show, compare, rescore, run, and export refuse to touch its evidence until the restriction is lifted (assay unrestrict)\n",
       );
     }
     return 0;
@@ -585,7 +575,8 @@ export async function restrictCommand(io: Io, options: Options): Promise<number>
 
 export async function unrestrictCommand(io: Io, options: Options): Promise<number> {
   const ctx = context(io, options);
-  const store = openExisting(ctx);
+  // A command that writes: a store from an older Assay is upgraded in place rather than refused.
+  const store = openExistingForWrite(ctx);
   try {
     const was = store?.restriction();
     store?.lift();

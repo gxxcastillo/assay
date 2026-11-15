@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { identityKey, known, missing, recordId } from "@assay/records";
 import type {
   AnyRecord,
+  ArtifactRecord,
   AssessmentRecord,
   CriterionResult,
   EvaluationRecord,
@@ -32,6 +33,12 @@ export interface DirectTrial {
   readonly replaysRepetition?: number;
   /** Seed of the expectation digest the evaluation was made against; null records it as missing. Default `v1`. */
   readonly expectations?: string | null;
+  /**
+   * The trial saved an output artifact that Assay holds (custody `captured`), at the locator
+   * `<arm>/<case>.<repetition>.txt` of the store's copy area. The bytes are not written; a test that
+   * needs them places them. Default none.
+   */
+  readonly output?: "captured";
 }
 
 export interface DirectCase {
@@ -74,6 +81,8 @@ export interface DirectPopulation {
   readonly run: RunRecord;
   readonly observations: readonly ObservationRecord[];
   readonly evaluations: readonly EvaluationRecord[];
+  /** The artifacts of the trials that saved an output. */
+  readonly artifacts: readonly ArtifactRecord[];
 }
 
 /** One run, one arm, and one assessment of it, with exactly the trials, digests, and results described. */
@@ -108,6 +117,7 @@ export function directPopulation(options: DirectOptions): DirectPopulation {
 
   const observations: ObservationRecord[] = [];
   const evaluations: EvaluationRecord[] = [];
+  const artifacts: ArtifactRecord[] = [];
   const members: AssessmentRecord["members"][number][] = [];
   for (const c of options.cases) {
     const caseArm = c.armId ?? armId;
@@ -121,6 +131,23 @@ export function directPopulation(options: DirectOptions): DirectPopulation {
         );
       }
       const digest = c.digest === undefined ? digestOf(`scenario:${c.id}`) : c.digest;
+      const outputs: ObservationRecord["outputs"] = [];
+      if (trial.output === "captured") {
+        const name = `${caseArm}/${c.id}.${repetition}.txt`;
+        const artifact: ArtifactRecord = {
+          kind: "artifact",
+          schemaVersion: 1,
+          project: "demo",
+          scope: runId,
+          name,
+          contentDigest: digestOf(`${runId}/${name}`),
+          size: 1,
+          custody: "captured",
+          locator: name,
+        };
+        artifacts.push(artifact);
+        outputs.push({ role: "response", artifact: recordId(artifact) });
+      }
       const observation: ObservationRecord = {
         kind: "observation",
         schemaVersion: 1,
@@ -134,7 +161,7 @@ export function directPopulation(options: DirectOptions): DirectPopulation {
           replayed === undefined
             ? [{ sequence: 0, origin: "mock", status: "succeeded", cost: { basis: "not_billed" } }]
             : [{ sequence: 0, origin: "replay", status: "succeeded", cost: { basis: "not_billed" } }],
-        outputs: [],
+        outputs,
         ...(replayed === undefined ? {} : { derivedFrom: recordId(replayed) }),
       };
       built.set(repetition, observation);
@@ -190,10 +217,11 @@ export function directPopulation(options: DirectOptions): DirectPopulation {
     metrics: [...(options.metrics ?? [])],
   };
   return {
-    records: [run, ...observations, ...evaluations, assessment],
+    records: [run, ...artifacts, ...observations, ...evaluations, assessment],
     assessment: recordId(assessment),
     run,
     observations,
     evaluations,
+    artifacts,
   };
 }

@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { useWorkspace } from "@assay/testing/workspace";
@@ -116,3 +117,22 @@ export const withoutPaths = (text: string, project: TestProject): string =>
     .split(project.dir)
     .join("<project>")
     .replace(/sha256:[0-9a-f]{12}/g, "sha256:<id>");
+
+/** Makes a store look like one written before deletions and opt-ins existed (schema version 1). */
+export function downgradeStore(path: string): void {
+  const raw = new Database(path);
+  raw.run("DROP TABLE copy_deletions");
+  raw.run("DROP TABLE destination_opt_ins");
+  raw.run("PRAGMA user_version = 1");
+  raw.close();
+}
+
+/** The schema version a store file is at, read without changing it. */
+export function storeVersion(path: string): number {
+  const raw = new Database(path, { readonly: true });
+  try {
+    return (raw.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+  } finally {
+    raw.close();
+  }
+}

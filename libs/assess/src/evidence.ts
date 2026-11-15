@@ -8,7 +8,8 @@ import type {
   RecordId,
   RunRecord,
 } from "@assay/records";
-import type { Store, StoredEntry, Versioned } from "@assay/store";
+import { describeDeletion } from "@assay/store";
+import type { CopyDeletion, Store, StoredEntry, Versioned } from "@assay/store";
 import { ArtifactsNotVerifiedError, BasisNotFoundError, EvidenceNotUsableError } from "./errors";
 import type { ArtifactProblem } from "./errors";
 
@@ -20,6 +21,8 @@ export interface Evidence {
   readonly run: Versioned<RunRecord>;
   /** Where the run was read from; artifacts are verified under these. */
   readonly roots: readonly string[];
+  /** Assay's own copy area; a captured artifact is looked for here and only here. */
+  readonly copyArea: string;
   readonly observations: readonly Versioned<ObservationRecord>[];
   /** The basis's member evaluation for each trial it holds. */
   readonly evaluations: ReadonlyMap<
@@ -32,6 +35,8 @@ export interface Evidence {
   >;
   /** Each output artifact the scorer could read, by artifact record id. */
   readonly artifacts: ReadonlyMap<RecordId<"artifact">, ArtifactRecord>;
+  /** The output artifacts whose Assay copy the user deleted: they can no longer be read, whatever is at the locator. */
+  readonly deleted: ReadonlyMap<RecordId<"artifact">, CopyDeletion>;
 }
 
 /** The assessment being reassessed and its run, read first because the protocol is stated in them. */
@@ -113,9 +118,11 @@ export function loadEvidence(store: Store, { basis, run }: Basis): Evidence {
     basis,
     run,
     roots: store.getVersion(run.id)?.locations ?? [],
+    copyArea: store.copyArea,
     observations,
     evaluations,
     artifacts,
+    deleted: new Map(store.deletions().map((deletion) => [deletion.artifact, deletion])),
   };
 }
 
@@ -133,7 +140,21 @@ export async function verifyOutputs(evidence: Evidence): Promise<VerifiedRoots> 
     for (const output of observation.record.outputs) {
       const record = evidence.artifacts.get(output.artifact);
       if (record === undefined || where.has(output.artifact)) continue;
-      const { verification, root } = await verifyWhere(record, evidence.roots);
+      const deletion = evidence.deleted.get(output.artifact);
+      if (deletion !== undefined) {
+        // Recorded, not found: whatever is at the locator now is not the saved output.
+        problems.push({
+          artifact: `${record.scope}/${record.name}`,
+          trial: observation.identity,
+          availability: "deleted",
+          reason: describeDeletion(deletion),
+        });
+        continue;
+      }
+      const { verification, root } = await verifyWhere(
+        record,
+        record.custody === "captured" ? [evidence.copyArea] : evidence.roots,
+      );
       if (
         root !== undefined &&
         (verification.availability === "captured" || verification.availability === "referenced")

@@ -239,10 +239,12 @@ export async function run(
   let opened: Store | undefined;
   const storeOf = (): Store => (opened ??= source.open());
 
+  // The destinations the project enabled in its store count whether or not the caller names them.
+  const enabled = source.existing?.destinations().map((d) => d.destination) ?? [];
   const pre = preflightRun(
     source.project,
     adapter,
-    request,
+    { ...request, optedInDestinations: [...new Set([...enabled, ...(request.optedInDestinations ?? [])])] },
     source.existing?.checkAccess("assess") ?? { allowed: true },
   );
   const { declaration, mode } = pre;

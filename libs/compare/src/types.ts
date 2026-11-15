@@ -447,6 +447,7 @@ export const FLAG_CODES = [
   "configuration_differs",
   "conflicting_versions",
   "evaluation_of_other_version",
+  "evidence_deleted",
   "unresolved_members",
   "member_out_of_scope",
   "scenario_digest_inconsistent",

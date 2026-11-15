@@ -44,12 +44,12 @@ FAILURES (0): trials that did not complete
   none
 
 ARTIFACTS (6, verified now against the files they point at): referenced 6
-  referenced   A0-base/sc-01.0.txt (outputs/A0-base/sc-01.0.txt, 53 bytes)
-  referenced   A0-base/sc-02.0.txt (outputs/A0-base/sc-02.0.txt, 53 bytes)
-  referenced   A0-base/sc-03.0.txt (outputs/A0-base/sc-03.0.txt, 53 bytes)
-  referenced   A1-terse/sc-01.0.txt (outputs/A1-terse/sc-01.0.txt, 54 bytes)
-  referenced   A1-terse/sc-02.0.txt (outputs/A1-terse/sc-02.0.txt, 54 bytes)
-  referenced   A1-terse/sc-03.0.txt (outputs/A1-terse/sc-03.0.txt, 54 bytes)
+  referenced   A0-base/sc-01.0.txt (outputs/A0-base/sc-01.0.txt, 53 bytes) artifact:sha256:<id>
+  referenced   A0-base/sc-02.0.txt (outputs/A0-base/sc-02.0.txt, 53 bytes) artifact:sha256:<id>
+  referenced   A0-base/sc-03.0.txt (outputs/A0-base/sc-03.0.txt, 53 bytes) artifact:sha256:<id>
+  referenced   A1-terse/sc-01.0.txt (outputs/A1-terse/sc-01.0.txt, 54 bytes) artifact:sha256:<id>
+  referenced   A1-terse/sc-02.0.txt (outputs/A1-terse/sc-02.0.txt, 54 bytes) artifact:sha256:<id>
+  referenced   A1-terse/sc-03.0.txt (outputs/A1-terse/sc-03.0.txt, 54 bytes) artifact:sha256:<id>
 
 ASSESSMENTS (2)
   original · arm A0-base · assessment:sha256:<id>

@@ -209,6 +209,52 @@ describe("a hosted reassessment", () => {
   });
 });
 
+describe("the project's stored opt-in", () => {
+  const hosted = { kind: "hosted", name: "judge-cloud" } as const;
+  const request = (original: Parameters<typeof rescoreRequest>[0], label: string) =>
+    rescoreRequest(original, { ...judge, label, spend: { authorized: true } });
+
+  test("is off by default, and a request needs nothing but the store to be allowed once it is on", async () => {
+    const { store, original } = await setup();
+    const adapter = syntheticJudgeAdapter({ destination: hosted });
+    expect(store.destinations()).toEqual([]);
+    expect(checksOf(await refused(rescore(store, adapter, request(original, "first"))))).toEqual([
+      "destination_opt_in",
+    ]);
+
+    store.enableDestination("judge-cloud", "owner agreed");
+    const outcome = await rescore(store, adapter, request(original, "second"));
+    expect(outcome.operation.destination).toEqual({ kind: "hosted", name: "judge-cloud", optedIn: true });
+  });
+
+  test("is per destination, and turning it off refuses again", async () => {
+    const { store, original } = await setup();
+    const adapter = syntheticJudgeAdapter({ destination: hosted });
+    store.enableDestination("some-other-cloud");
+    expect(checksOf(await refused(rescore(store, adapter, request(original, "first"))))).toEqual([
+      "destination_opt_in",
+    ]);
+
+    store.enableDestination("judge-cloud");
+    await rescore(store, adapter, request(original, "second"));
+    store.disableDestination("judge-cloud");
+    expect(checksOf(await refused(rescore(store, adapter, request(original, "third"))))).toEqual([
+      "destination_opt_in",
+    ]);
+  });
+
+  test("does not let a restricted project through, whatever it enabled", async () => {
+    const { store, original } = await setup();
+    store.enableDestination("judge-cloud");
+    store.restrict("held-out material");
+    const error = await refused(
+      rescore(store, syntheticJudgeAdapter({ destination: hosted }), request(original, "x")),
+    );
+    expect(checksOf(error)).toEqual(["permission"]);
+    expect(error.restricted).toBe(true);
+  });
+});
+
 describe("the protocol, read from the evidence", () => {
   test("a locked evaluation's own statement refuses the rescore, with its reason, before any file is read", async () => {
     const { store, original } = await setup(lockedTransform);

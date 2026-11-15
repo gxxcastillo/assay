@@ -20,6 +20,12 @@ import {
 } from "@assay/assess";
 import { AssessmentNotFoundError } from "@assay/compare";
 import {
+  ExportDestinationError,
+  ExportRefusedError,
+  ExportSelectionError,
+  HostedTransportNotImplementedError,
+} from "@assay/export";
+import {
   InvalidRunOutputError,
   InvalidRunRequestError,
   ReplayRefusedError,
@@ -40,11 +46,14 @@ import {
   UnknownArmError,
 } from "@assay/inspect";
 import {
+  ArtifactNotStoredError,
   ImportRejectedError,
   NotAStoreError,
+  NotAssayCopyError,
   ProjectRestrictedError,
   StoreBusyError,
   StoreLocationError,
+  StoreNeedsUpgradeError,
   StoreProjectMismatchError,
   UnsupportedStoreVersionError,
 } from "@assay/store";
@@ -57,6 +66,22 @@ const bullets = (items: readonly string[]): string[] => items.map((item) => `  -
 /** A refusal's message: a headline, then every reason on a line of its own, so none is hidden behind another. */
 const withReasons = (headline: string, reasons: readonly string[]): string =>
   [headline, ...bullets(reasons)].join("\n");
+
+/**
+ * What to say when a hosted destination has not been enabled: the opt-in is the project's own, off by
+ * default, and given by a command, never implied by anything else.
+ */
+function optInHint(refusals: readonly Refusal[]): string {
+  const reason = refusals.find((r) => r.check === "destination_opt_in")?.reason ?? "";
+  const quoted = /hosted destination ("(?:[^"\\]|\\.)*")/.exec(reason)?.[1];
+  let name = "<name>";
+  try {
+    if (quoted !== undefined) name = JSON.parse(quoted) as string;
+  } catch {
+    // keep the placeholder
+  }
+  return `hosted destinations are off by default; \`assay destination enable ${name}\` opts this project in, and only if you accept evidence going there.`;
+}
 
 /** Every reason a dispatch was refused, and what the person can do about each kind. */
 function dispatchRefusal(error: {
@@ -86,11 +111,7 @@ function dispatchRefusal(error: {
       "the protocol is the project's and Assay reads it from the evidence; it is not overridden here.",
     );
   }
-  if (checks.has("destination_opt_in")) {
-    hints.push(
-      "the CLI has no setting that enables a hosted destination, so this adapter cannot be dispatched.",
-    );
-  }
+  if (checks.has("destination_opt_in")) hints.push(optInHint(error.refusals));
   if (checks.has("spend_authorization") || checks.has("spend_cap")) {
     hints.push(
       error.operation === "run"
@@ -406,10 +427,68 @@ export function toCliError(error: unknown): CliError {
     return new CliError(
       EXIT.restricted,
       message,
-      "evidence is not shown while the project is restricted; run `assay unrestrict` if you are allowed to lift it",
+      `evidence is not ${error.operation === "export" ? "exported" : "shown"} while the project is restricted; run \`assay unrestrict\` if you are allowed to lift it`,
     );
   }
   if (error instanceof UnsupportedStoreVersionError) return new CliError(EXIT.store, message);
+  if (error instanceof StoreNeedsUpgradeError) {
+    return new CliError(
+      EXIT.store,
+      message,
+      "nothing was changed. A command that writes upgrades the store in place and adds only tables, so no record or id changes: run `assay import <source>` again (a repeat import stores nothing new) or `assay unrestrict`, then run this again. An older Assay cannot read the store afterwards, so copy the file first if you may need one.",
+      { details: { storeVersion: error.found } },
+    );
+  }
+  if (error instanceof ExportSelectionError) {
+    return new CliError(
+      EXIT.usage,
+      withReasons("the export selection is not usable:", error.problems),
+      "nothing was read or written.",
+    );
+  }
+  if (error instanceof ExportRefusedError) {
+    const reasons = error.refusals.map((r) => `${r.check}: ${r.reason}`);
+    return new CliError(
+      error.restricted ? EXIT.restricted : EXIT.refused,
+      withReasons(`export refused, ${plural(reasons.length, "reason")}:`, reasons),
+      [
+        ...(error.restricted ? ["run `assay unrestrict` if you are allowed to lift the restriction."] : []),
+        ...(error.refusals.some((r) => r.check === "destination_opt_in") ? [optInHint(error.refusals)] : []),
+        "nothing was read or sent.",
+      ].join(" "),
+    );
+  }
+  if (error instanceof HostedTransportNotImplementedError) {
+    return new CliError(
+      EXIT.refused,
+      message,
+      "the project's opt-in is recorded, but this build has no hosted transport and no network code: nothing was read, written, or sent. Export to a local file with --to.",
+      { details: { destination: error.destination, implemented: false } },
+    );
+  }
+  if (error instanceof ExportDestinationError) {
+    return new CliError(
+      EXIT.refused,
+      message,
+      "nothing was read from the store and nothing was written. --overwrite replaces an existing file; --allow-inside-repository writes inside a repository on purpose.",
+      { details: { path: error.path } },
+    );
+  }
+  if (error instanceof ArtifactNotStoredError) {
+    return new CliError(
+      EXIT.notFound,
+      message,
+      "artifact ids are printed by `assay show <run> --artifacts`; nothing was changed.",
+    );
+  }
+  if (error instanceof NotAssayCopyError) {
+    return new CliError(
+      EXIT.refused,
+      message,
+      "Assay deletes only its own captured copies; a referenced artifact is the project's own file and stays where the project keeps it.",
+      { details: { artifact: error.artifact } },
+    );
+  }
   if (
     error instanceof NotAStoreError ||
     error instanceof StoreProjectMismatchError ||

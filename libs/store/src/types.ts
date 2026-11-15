@@ -163,6 +163,38 @@ export interface Restriction {
   readonly since: string;
 }
 
+/**
+ * Assay's own copy of an artifact's bytes was deleted at the user's request. The artifact record is
+ * unchanged evidence; this mark sits beside it, and every report that names the artifact shows it as
+ * `deleted`.
+ */
+export interface CopyDeletion {
+  readonly artifact: RecordId<"artifact">;
+  /** When the deletion was recorded (the store's clock). */
+  readonly deletedAt: string;
+  readonly reason?: string;
+  /** Whether the deletion removed a file. False when none was there (removed by hand, or an earlier attempt was interrupted). */
+  readonly bytesRemoved: boolean;
+}
+
+export interface DeleteCopyOptions {
+  /** Why, kept with the mark. Blank counts as none. */
+  readonly reason?: string;
+}
+
+export interface DeleteCopyOutcome {
+  /** `already_deleted`: the artifact's copy had been deleted before; nothing changed and `deletion` is the first mark. */
+  readonly result: "deleted" | "already_deleted";
+  readonly deletion: CopyDeletion;
+}
+
+/** A hosted destination the user enabled for this project. Absent means off, which is the default. */
+export interface DestinationOptIn {
+  readonly destination: string;
+  readonly since: string;
+  readonly reason?: string;
+}
+
 export type AccessDecision =
   | { readonly allowed: true }
   | {
@@ -208,6 +240,13 @@ export interface AssessmentQuery {
 export interface Store {
   readonly project: string;
   readonly path: string;
+  /**
+   * The directory that holds Assay's own captured copies of artifact bytes: the store path with
+   * `.captured` appended, so it sits beside the store and cannot be a directory the project uses.
+   * Nothing creates it by itself. A `captured` artifact's locator is relative to it, and it is the
+   * only place `deleteCopy` ever removes anything from.
+   */
+  readonly copyArea: string;
 
   /**
    * Stores a batch of records as one atomic import. Every record is validated first; the batch is
@@ -242,6 +281,35 @@ export interface Store {
   runOf(id: RecordId, options?: ListOptions): Versioned<RunRecord> | undefined;
 
   counts(): Record<RecordKind, KindCounts>;
+
+  /**
+   * Deletes Assay's own copy of a captured artifact's bytes and records that it did. The mark is
+   * written, then the file removed, then the transaction commits, so a failure to write the mark
+   * leaves the file and a failure to remove it rolls the mark back; a retry finishes it. One window
+   * remains: the commit failing after the file is gone leaves no mark (the artifact reads `missing`),
+   * and a retry then records the mark with `bytesRemoved` false.
+   * No record is rewritten; the artifact record, the observations that name it, and everything
+   * stored after them stay exactly as they were, and reports show the artifact as `deleted`.
+   * Repeating it is a no-op that returns the first mark. Throws `ArtifactNotStoredError` for an id
+   * that is not a stored artifact and `NotAssayCopyError` for an artifact Assay holds no copy of (a
+   * `referenced` one, or a locator outside the copy area), so nothing outside the copy area is ever
+   * touched. It is allowed while the project is restricted: removing a copy reveals nothing and
+   * should not need the restriction lifted. It returns no evidence.
+   */
+  deleteCopy(artifact: RecordId<"artifact">, options?: DeleteCopyOptions): DeleteCopyOutcome;
+  /** Every deleted copy, in the order deleted. Refuses while the project is restricted, like any read of evidence. */
+  deletions(): CopyDeletion[];
+
+  /**
+   * The hosted destinations enabled for this project, by name. Empty by default: Assay sends no
+   * evidence to a hosted destination the user has not enabled for this project. Readable while
+   * restricted (it is project state like the restriction, not evidence), so a report can state it.
+   */
+  destinations(): DestinationOptIn[];
+  /** Enables a hosted destination for this project. Enabling one already enabled changes nothing. */
+  enableDestination(destination: string, reason?: string): DestinationOptIn;
+  /** Disables a destination. Returns whether it had been enabled. */
+  disableDestination(destination: string): boolean;
 
   /** The project's restriction, if any. Readable while restricted so a refusal can state its reason. */
   restriction(): Restriction | undefined;

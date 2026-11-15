@@ -27,6 +27,8 @@ import {
   JUDGE_MODULE,
   NOW,
   RACING_MODULE,
+  downgradeStore,
+  storeVersion,
   useCli,
 } from "./support/harness";
 import type { TestProject } from "./support/harness";
@@ -710,6 +712,38 @@ describe("a restricted project", () => {
   });
 });
 
+describe("a store from an older Assay", () => {
+  test("is upgraded in place by a rescore that stores something, and left as it was by one that is refused", async () => {
+    const project = cli.create();
+    const { original } = await imported(project);
+    const before = (await listing(project)).counts;
+    expect((await project.cli(["restrict", "--reason", "contains a private cohort"])).code).toBe(0);
+    downgradeStore(project.storePath);
+    const bytes = readFileSync(project.storePath);
+
+    // Restricted: refused with exit 6 from the file as it is, so no upgrade.
+    const refused = await project.cli(rescoreArgs(original));
+    expect(refused.code).toBe(6);
+    expect(refused.stderr).toContain("contains a private cohort");
+    expect(storeVersion(project.storePath)).toBe(1);
+    expect(readFileSync(project.storePath).equals(bytes)).toBe(true);
+    // So is a command line that cannot be right.
+    expect((await project.cli(["rescore", original])).code).toBe(2);
+    expect(storeVersion(project.storePath)).toBe(1);
+
+    // Unrestricted (which itself upgrades), the store is made old again and a rescore upgrades it.
+    expect((await project.cli(["unrestrict"])).code).toBe(0);
+    downgradeStore(project.storePath);
+    const done = await project.cli(rescoreArgs(original));
+    expect(done.stderr).toBe("");
+    expect(done.code).toBe(0);
+    expect(storeVersion(project.storePath)).toBe(2);
+    const after = await listing(project);
+    expect(after.assessments.map((a) => a.label).sort()).toEqual(["corrected", "original"]);
+    expect(after.counts.assessment.identities).toBe(before.assessment.identities + 1);
+  });
+});
+
 describe("an adapter that can spend, and one that would send evidence away", () => {
   const judgeArgs = (id: string, ...rest: string[]) => [
     "rescore",
@@ -768,19 +802,33 @@ describe("an adapter that can spend, and one that would send evidence away", () 
     expect(authorized.stderr).not.toContain("spend_authorization:");
   });
 
-  test("a hosted destination is refused with its reason, even when spending is authorized, since the CLI has no opt-in to give", async () => {
+  test("a hosted destination is refused with its reason until the project opts in, then allowed, and refused again once the opt-in is withdrawn", async () => {
     const { project, original } = await withJudge({ destination: { kind: "hosted", name: "cloud-judge" } });
     const result = await project.cli(judgeArgs(original, "--authorize-spend", "--spend-cap", "1"));
     expect(result.code).toBe(10);
     expect(result.stderr).toContain(
       'destination_opt_in: rescore would send evidence to hosted destination "cloud-judge", which this project has not enabled',
     );
-    expect(result.stderr).toContain("no setting that enables a hosted destination");
+    expect(result.stderr).toContain("hosted destinations are off by default");
+    expect(result.stderr).toContain("`assay destination enable cloud-judge` opts this project in");
     expect((await listing(project)).assessments.map((a) => a.label)).toEqual(["original"]);
 
     // Both together: the hosted refusal and the missing authorization are one message.
     const both = await project.cli(judgeArgs(original));
     expect(both.stderr).toStartWith("assay: rescore refused, 2 reasons:\n");
+
+    // The project's opt-in, held in the store, is what the gate reads.
+    expect((await project.cli(["destination", "enable", "cloud-judge"])).code).toBe(0);
+    const allowed = await project.cli(judgeArgs(original, "--authorize-spend", "--spend-cap", "1"));
+    expect(allowed.code).toBe(0);
+    expect(allowed.stdout).toContain('hosted "cloud-judge" (opted in)');
+    expect((await listing(project)).assessments.map((a) => a.label)).toEqual(["original", "judged"]);
+
+    // Withdrawing the opt-in refuses the next attempt, even for a result already stored.
+    expect((await project.cli(["destination", "disable", "cloud-judge"])).code).toBe(0);
+    const again = await project.cli(judgeArgs(original, "--authorize-spend", "--spend-cap", "1"));
+    expect(again.code).toBe(10);
+    expect(again.stderr).toContain("destination_opt_in:");
   });
 
   test("authorized with a cap, it runs, and the model, prompt, usage, and authorization are recorded and shown", async () => {

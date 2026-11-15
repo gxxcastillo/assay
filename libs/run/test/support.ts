@@ -33,7 +33,11 @@ export const withRunner = (
 export function declaring(
   adapter: Adapter,
   change: {
-    run?: { canSpend: boolean; spendControl?: "supported" | "unsupported" };
+    run?: {
+      canSpend: boolean;
+      spendControl?: "supported" | "unsupported";
+      destination?: { kind: "hosted"; name: string };
+    };
     capture?: "incremental" | "end_of_run";
     origins?: ("live" | "mock" | "replay")[];
   },

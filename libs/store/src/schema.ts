@@ -1,12 +1,18 @@
 import type { Database } from "bun:sqlite";
-import { NotAStoreError, UnsupportedStoreVersionError } from "./errors";
+import { NotAStoreError, StoreNeedsUpgradeError, UnsupportedStoreVersionError } from "./errors";
 
-// The on-disk layout of schema version 1. The version lives in SQLite's `user_version` header field
-// so it can be read before anything else in the file is interpreted, and `application_id` marks the
-// file as an Assay store.
+// The on-disk layout. The version lives in SQLite's `user_version` header field so it can be read
+// before anything else in the file is interpreted, and `application_id` marks the file as an Assay
+// store.
+//
+// Version 1 held evidence and the access restriction. Version 2 adds, beside them and never inside
+// the immutable records, the deletion of Assay's own copies and the per-project hosted-destination
+// opt-ins. The step from 1 to 2 only adds tables, so a version 1 store is upgraded in place, in one
+// transaction, the first time it is opened for writing (`openStore`); a handle that must not write
+// (`openExistingStore`) refuses it and says so. An older build then refuses the upgraded file as newer.
 
-export const STORE_SCHEMA_VERSION = 1;
-export const SUPPORTED_STORE_VERSIONS: readonly number[] = [1];
+export const STORE_SCHEMA_VERSION = 2;
+export const SUPPORTED_STORE_VERSIONS: readonly number[] = [1, 2];
 /** "ASSY" */
 export const APPLICATION_ID = 0x41535359;
 
@@ -77,6 +83,25 @@ CREATE TABLE restriction (
 );
 `;
 
+// Added in version 2. Neither table changes a record: a deletion is a mark beside the artifact
+// record it concerns, and an opt-in is project state like the restriction.
+const DDL_V2 = `
+-- Assay's own copies of artifact bytes that the user deleted. The artifact record stays as it was.
+CREATE TABLE copy_deletions (
+  artifact_id TEXT PRIMARY KEY REFERENCES records(id),
+  deleted_at TEXT NOT NULL,
+  reason TEXT,
+  bytes_removed INTEGER NOT NULL
+);
+
+-- Hosted destinations the user enabled for this project. Absent means off, which is the default.
+CREATE TABLE destination_opt_ins (
+  destination TEXT PRIMARY KEY,
+  since TEXT NOT NULL,
+  reason TEXT
+);
+`;
+
 interface FileState {
   readonly applicationId: number;
   readonly userVersion: number;
@@ -109,6 +134,14 @@ function assertSupported(path: string, s: FileState): void {
   }
 }
 
+/** Brings a supported older store up to the current layout. Only adds tables; no record is touched. */
+function upgrade(db: Database, _path: string, state: FileState): void {
+  if (state.userVersion >= STORE_SCHEMA_VERSION) return;
+  // Version 1 -> 2.
+  db.run(DDL_V2);
+  db.run(`PRAGMA user_version = ${STORE_SCHEMA_VERSION}`);
+}
+
 /**
  * Switches the file to write-ahead logging, which lets readers proceed while a writer works. The
  * switch needs a moment of exclusive access and SQLite reports "busy" at once instead of waiting
@@ -132,13 +165,17 @@ function enableWriteAheadLog(db: Database, timeoutMs: number): void {
 /**
  * Checks an opened database file that must already be an Assay store, without changing anything in
  * it: no journal-mode switch, no schema. A blank file (empty, or a database with no tables) is not a
- * store, and neither is any other file; an unsupported version is refused. Returns the project the
- * store belongs to.
+ * store, and neither is any other file; an unsupported version is refused, and so is an older
+ * readable one unless `allowOlder` is set (the caller then reads only what every version holds).
+ * Returns the project the store belongs to.
  */
-export function inspectExistingDatabase(db: Database, path: string): string {
+export function inspectExistingDatabase(db: Database, path: string, allowOlder = false): string {
   const state = readState(db, path);
   if (isBlank(state)) throw new NotAStoreError(path, "the file is empty; no store was ever created here");
   assertSupported(path, state);
+  if (!allowOlder && state.userVersion < STORE_SCHEMA_VERSION) {
+    throw new StoreNeedsUpgradeError(path, state.userVersion);
+  }
   const row = db.query("SELECT value FROM meta WHERE key = 'project'").get() as { value: string } | null;
   if (row === null) throw new NotAStoreError(path, "it records no project");
   return row.value;
@@ -162,12 +199,20 @@ export function prepareDatabase(db: Database, path: string, project: string, bus
       const again = readState(db, path);
       if (!isBlank(again)) {
         assertSupported(path, again);
+        upgrade(db, path, again);
         return;
       }
       db.run(DDL);
+      db.run(DDL_V2);
       db.run(`PRAGMA application_id = ${APPLICATION_ID}`);
       db.run(`PRAGMA user_version = ${STORE_SCHEMA_VERSION}`);
       db.query("INSERT INTO meta (key, value) VALUES ('project', ?)").run(project);
+    }).immediate();
+  } else if (first.userVersion < STORE_SCHEMA_VERSION) {
+    db.transaction(() => {
+      const again = readState(db, path);
+      assertSupported(path, again);
+      upgrade(db, path, again);
     }).immediate();
   }
 

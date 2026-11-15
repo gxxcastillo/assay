@@ -1,6 +1,6 @@
 import { evaluateDispatch } from "@assay/adapter-contract";
 import type { AssessDeclaration, Destination, DispatchDecision, Permission } from "@assay/adapter-contract";
-import type { AccessDecision } from "@assay/store";
+import type { AccessDecision, Store } from "@assay/store";
 import { DispatchRefusedError } from "./errors";
 import type { PermissionDenial } from "./errors";
 import type { ProtocolStatement } from "./protocol";
@@ -17,6 +17,15 @@ export interface GateInput {
   readonly protocol: readonly ProtocolStatement[];
   readonly spend: { readonly authorized: boolean } | undefined;
   readonly optedInDestinations: readonly string[];
+}
+
+/**
+ * The hosted destinations the project has opted into: those enabled in its store (off by default),
+ * plus any the caller names for this call alone. The store's are always honored, so a person's
+ * opt-in, which `show` states, is what the gate reads and no caller has to remember to pass it.
+ */
+export function optedInOf(store: Store, forThisCall?: readonly string[]): readonly string[] {
+  return [...new Set([...store.destinations().map((d) => d.destination), ...(forThisCall ?? [])])];
 }
 
 /** The destination the operation sends evidence to, with the project's opt-in for it. */

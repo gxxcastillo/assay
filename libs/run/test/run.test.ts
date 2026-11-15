@@ -292,6 +292,47 @@ describe("refusals", () => {
   });
 });
 
+describe("a runner that sends evidence to a hosted destination", () => {
+  const hosted = withoutUsage(
+    declaring(referenceAdapter, {
+      run: { canSpend: false, destination: { kind: "hosted", name: "runner-cloud" } },
+    }),
+  );
+  const request = (output: string, runId: string) =>
+    ({ suite: "answers", mode: "mock", ranAt: WHEN, output, runId, options: SMALL }) as const;
+
+  test("is refused until the project enabled that destination in its store, and nothing runs meanwhile", async () => {
+    const { store, output } = setup();
+    const { adapter, requests } = recording(hosted);
+    const error = (await thrown(run(store, adapter, request(output, "h-1")))) as RunDispatchRefusedError;
+    expect(error).toBeInstanceOf(RunDispatchRefusedError);
+    expect(error.refusals.map((r) => r.check)).toEqual(["destination_opt_in"]);
+    expect(requests).toHaveLength(0);
+    expect(store.listRuns()).toHaveLength(0);
+
+    // Another destination is not this one.
+    store.enableDestination("elsewhere");
+    expect(await thrown(run(store, adapter, request(output, "h-1")))).toBeInstanceOf(RunDispatchRefusedError);
+
+    store.enableDestination("runner-cloud", "owner agreed");
+    const result = await run(store, adapter, request(output, "h-1"));
+    expect(result.operation.destination).toEqual({ kind: "hosted", name: "runner-cloud", optedIn: true });
+    expect(requests).toHaveLength(1);
+  });
+
+  test("is refused for a project that has no store yet, which has enabled nothing", async () => {
+    const source: RunStoreSource = {
+      project: "demo",
+      existing: undefined,
+      open: () => {
+        throw new Error("nothing was to be stored");
+      },
+    };
+    const error = await thrown(run(source, hosted, request(workspace.directory(), "h-2")));
+    expect(error).toBeInstanceOf(RunDispatchRefusedError);
+  });
+});
+
 describe("a malformed request", () => {
   test("is refused with every problem before anything is read or run", async () => {
     const { store, output } = setup();

@@ -38,7 +38,13 @@ export interface ArtifactSpec extends VerifyOptions {
   readonly name: string;
   /** Where the bytes are, relative to `root`. Stored in the record as given. */
   readonly locator: string;
-  /** `referenced` (the default) when the bytes stay where the project keeps them; `captured` when the locator names an Assay-held copy. */
+  /**
+   * `referenced` (the default) when the bytes stay where the project keeps them; `captured` when the
+   * locator names a copy Assay holds in its copy area (`<store file>.captured`). `captured` is a claim
+   * the bytes are in that area: Assay verifies a captured artifact there and nowhere else, so one
+   * declared `captured` without Assay having placed the bytes there reads `missing`, whatever the
+   * project's own files hold. No operation of this build places a copy.
+   */
   readonly custody?: Custody;
   readonly mediaType?: string;
   readonly source?: RecordId<"source">;
@@ -201,7 +207,12 @@ export async function referenceFile(spec: ArtifactSpec): Promise<ArtifactRecord>
   };
 }
 
-/** Checks an artifact record against the bytes now at its locator. See `Verification`. */
+/**
+ * Checks an artifact record against the bytes now at its locator, under `options.root`. See
+ * `Verification`. The caller chooses the root: for a `captured` artifact it is Assay's copy area, the
+ * only place such an artifact is looked for, so a captured artifact whose bytes Assay never placed
+ * there is `missing`; for a `referenced` one it is where the project keeps its files.
+ */
 export async function verifyArtifact(record: ArtifactRecord, options: VerifyOptions): Promise<Verification> {
   let found: { contentDigest: Digest; size: number };
   try {

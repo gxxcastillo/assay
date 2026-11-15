@@ -10,6 +10,7 @@ import {
   unrestrictCommand,
 } from "./commands";
 import type { Options } from "./commands";
+import { controlsCommand, deleteCommand, destinationCommand, exportCommand } from "./data-commands";
 import { CliError, EXIT, errorEnvelope } from "./errors";
 import { toCliError } from "./failures";
 import type { Io } from "./io";
@@ -22,7 +23,8 @@ const USAGE = `assay: record and inspect evaluation evidence
 usage:
   assay import <source-name-or-path>   read a source through the project's adapter and store it
   assay list                           sources, runs, and assessments in the project
-  assay show <run-or-assessment>       one run (or assessment) in full
+  assay show [<run-or-assessment>]     one run (or assessment) in full; with no argument, the
+                                       project's data controls (restriction, hosted opt-in, copies)
   assay compare --baseline <assessment> --candidate <assessment>
                                        compare two assessments, with flags and no labels
   assay rescore <assessment> --label <text> --evaluator <id[@revision]>
@@ -31,7 +33,15 @@ usage:
   assay run <suite> --mode mock|replay|live
                                        delegate a run to the project's own runner through the
                                        adapter and store what it wrote, as an import would
-  assay restrict --reason <text>       refuse to show the project's evidence
+  assay export (--run <key> | --assessment <id> | --observation <id> | --all)... --to <path>
+                                       write the selected evidence, with its relationships, as a
+                                       bundle in a local file (--hosted <name> is gated, and sends
+                                       nothing: no hosted transport exists)
+  assay delete <artifact-id>           delete Assay's own captured copy of an artifact's bytes (a
+                                       referenced artifact is the project's file and is refused)
+  assay destination enable <name>      opt this project in to a hosted destination (off by default)
+  assay destination disable <name>     opt out again
+  assay restrict --reason <text>       refuse to show or export the project's evidence
   assay unrestrict                     lift the restriction
 
 options:
@@ -62,13 +72,26 @@ options:
   --run-id <id>     run: the run id wanted, when the runner lets it be chosen
   --output <path>   run: where the runner writes its files (default: the adapter's own location)
   --options <json>  run: adapter options, a JSON object or @<file> (not interpreted by Assay)
+  --run <key>       export: a run, by key or record id (repeatable)
+  --assessment <id> export: an assessment, by record id or unique prefix (repeatable)
+  --observation <id>
+                    export: an observation, by record id or unique prefix (repeatable)
+  --all             export: every stored run and assessment
+  --to <path>       export: the file to write (relative to the working directory); refused inside a
+                    git repository or memory directory, or over an existing file
+  --hosted <name>   export: a hosted destination; refused unless the project enabled it
+  --overwrite       export: replace an existing file at --to
+  --allow-inside-repository
+                    export: write inside a git repository on purpose
+  --reason <text>   restrict, delete, destination enable: why, kept with the mark
   --help            this text
 
-Assay contacts no network service itself. Only rescore and run run anything of the project's: the
-adapter's scorer, or its runner. Either spends money only with --authorize-spend (a live run also
-needs --spend-cap) and an adapter that declares it can, and a scorer that would send evidence to a
-hosted service is refused (no project setting enables one). A run that was interrupted or failed
-exits 11 and the report says what was kept and what is unknown.
+Assay contacts no network service itself and has no hosted transport. Only rescore and run run
+anything of the project's: the adapter's scorer, or its runner. Either spends money only with
+--authorize-spend (a live run also needs --spend-cap) and an adapter that declares it can, and one
+that would send evidence to a hosted service is refused unless the project enabled that destination
+(assay destination enable; off by default). A run that was interrupted or failed exits 11 and the
+report says what was kept and what is unknown.
 `;
 
 const COMMON = ["config", "store", "json", "help"] as const;
@@ -76,6 +99,19 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   import: COMMON,
   list: COMMON,
   show: [...COMMON, "arm", "artifacts", "members", "trials"],
+  export: [
+    ...COMMON,
+    "run",
+    "assessment",
+    "observation",
+    "all",
+    "to",
+    "hosted",
+    "overwrite",
+    "allow-inside-repository",
+  ],
+  delete: [...COMMON, "reason"],
+  destination: [...COMMON, "reason"],
   compare: [...COMMON, "baseline", "candidate", "select", "cases"],
   rescore: [...COMMON, "label", "evaluator", "settings", "authorize-spend", "spend-cap"],
   run: [...COMMON, "mode", "spend-cap", "authorize-spend", "replay-from", "run-id", "output", "options"],
@@ -85,7 +121,19 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
 const ARGUMENTS: Readonly<Record<string, { min: number; max: number; usage: string }>> = {
   import: { min: 1, max: 1, usage: "assay import <source-name-or-path>" },
   list: { min: 0, max: 0, usage: "assay list" },
-  show: { min: 1, max: 1, usage: "assay show <run-or-assessment>" },
+  show: { min: 0, max: 1, usage: "assay show [<run-or-assessment>]" },
+  export: {
+    min: 0,
+    max: 0,
+    usage:
+      "assay export (--run <key> | --assessment <id> | --observation <id> | --all)... (--to <path> [--overwrite] [--allow-inside-repository] | --hosted <name>)",
+  },
+  delete: { min: 1, max: 1, usage: "assay delete <artifact-id> [--reason <text>]" },
+  destination: {
+    min: 2,
+    max: 2,
+    usage: "assay destination enable <name> [--reason <text>] | assay destination disable <name>",
+  },
   compare: {
     min: 0,
     max: 0,
@@ -200,14 +248,38 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
     runId: values["run-id"],
     output: values.output,
     runOptions: values.options,
+    runs: values.run ?? [],
+    assessments: values.assessment ?? [],
+    observations: values.observation ?? [],
+    all: values.all === true,
+    to: values.to,
+    hosted: values.hosted,
+    overwrite: values.overwrite === true,
+    allowInsideRepository: values["allow-inside-repository"] === true,
   };
   const first = positionals[0] as string;
   switch (command) {
+    case "export":
+      return exportCommand(io, options);
+    case "delete":
+      return deleteCommand(io, options, first);
+    case "destination":
+      return destinationCommand(io, options, first, positionals[1] as string);
     case "import":
       return importCommand(io, options, first);
     case "list":
       return listCommand(io, options);
     case "show":
+      if (positionals.length === 0) {
+        if (options.arm !== undefined || options.artifacts || options.members || options.trials) {
+          throw new CliError(
+            EXIT.usage,
+            "--arm, --artifacts, --members, and --trials apply to a run or assessment; with no argument, show prints the project's data controls",
+            `usage: ${shape.usage}`,
+          );
+        }
+        return controlsCommand(io, options);
+      }
       return showCommand(io, options, first);
     case "compare":
       return compareCommand(io, options);
@@ -250,6 +322,14 @@ function parse(args: readonly string[]) {
       "run-id": { type: "string" },
       output: { type: "string" },
       options: { type: "string" },
+      run: { type: "string", multiple: true },
+      assessment: { type: "string", multiple: true },
+      observation: { type: "string", multiple: true },
+      all: { type: "boolean" },
+      to: { type: "string" },
+      hosted: { type: "string" },
+      overwrite: { type: "boolean" },
+      "allow-inside-repository": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });

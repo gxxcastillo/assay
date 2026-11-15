@@ -400,6 +400,16 @@ export function collectFlags(input: FlagInput): Comparability {
         { evaluations: other },
       );
     }
+    const deleted = s.units.filter((u) => u.deletedOutputs > 0);
+    if (deleted.length > 0) {
+      add(
+        "evidence_deleted",
+        "incomplete",
+        side,
+        `${deleted.length} observation(s) have a saved output whose Assay copy was deleted; their judgments can no longer be checked against it, so the cases they belong to are not labelled`,
+        { observations: deleted.length, trials: deleted.map((u) => u.identity) },
+      );
+    }
     const reused = s.report.coverage.units.reused;
     if (reused > 0) {
       add(

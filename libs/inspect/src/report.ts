@@ -1,4 +1,3 @@
-import { verifyAtAny } from "@assay/artifacts";
 import {
   canonicalJson,
   evidenceContent,
@@ -16,6 +15,7 @@ import type {
   SourceRecord,
 } from "@assay/records";
 import type { RunRef, Selection, Store, StoredEntry, Versioned } from "@assay/store";
+import { artifactState, deletedCopies } from "./artifact";
 import { countLineage, countOutcomes, originOf, summarizeCalls } from "./calls";
 import { describeIdentity } from "./describe";
 import { RunNotFoundError, SubjectNotFoundError, UnknownArmError } from "./errors";
@@ -46,6 +46,7 @@ const AVAILABILITY_ORDER = [
   "changed",
   "missing",
   "unverifiable",
+  "deleted",
   "not_checked",
 ] as const;
 
@@ -227,6 +228,7 @@ export async function inspectRun(
   const conflicts = conflicting.map((entry) => conflictOf(store, entry));
 
   const artifacts = await artifactsOf(store, selected, locations, options.verify ?? true);
+  const deletedHere = deletedCopies(store);
 
   let source: SourceReport | null = null;
   if (run.source !== undefined) {
@@ -259,9 +261,11 @@ export async function inspectRun(
     lineage: countLineage(selected.map((o) => o.record)),
     trials: selected.map((o) => {
       const calls = summarizeCalls(o.record.calls);
+      const deletedOutputs = o.record.outputs.filter((output) => deletedHere.has(output.artifact)).length;
       const original =
         o.record.derivedFrom === undefined ? undefined : store.getVersion(o.record.derivedFrom);
       return {
+        id: o.id,
         identity: o.identity,
         key: o.record.key,
         outcome: o.record.outcome,
@@ -270,6 +274,7 @@ export async function inspectRun(
         billedUsd: calls.billedUsd,
         unknownCostCalls: calls.unknownCostCalls,
         outputs: o.record.outputs.length,
+        deletedOutputs,
         conflict: o.conflict,
         derivedFrom:
           o.record.derivedFrom === undefined
@@ -333,13 +338,21 @@ async function artifactsOf(
     number
   >;
   const entries: ArtifactEntry[] = [];
+  const deleted = deletedCopies(store);
   for (const observation of observations) {
     for (const output of observation.record.outputs) {
       const stored = store.getVersion(output.artifact);
       const record = stored?.record;
       if (stored === undefined || record?.kind !== "artifact") continue;
-      const checked = verify ? await verifyAtAny(record as ArtifactRecord, roots) : undefined;
-      const availability = checked?.availability ?? "not_checked";
+      const state = await artifactState(
+        store,
+        output.artifact,
+        record as ArtifactRecord,
+        roots,
+        deleted,
+        verify,
+      );
+      const availability = state.availability;
       counts[availability] += 1;
       entries.push({
         id: output.artifact,
@@ -352,7 +365,7 @@ async function artifactsOf(
         observation: observation.identity,
         role: output.role,
         availability,
-        reason: checked !== undefined && "reason" in checked ? checked.reason : null,
+        reason: state.reason,
       });
     }
   }

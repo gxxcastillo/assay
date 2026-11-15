@@ -48,6 +48,22 @@ export class UnsupportedStoreVersionError extends Error {
   }
 }
 
+/**
+ * The store is at an older readable version and a handle that must not write opened it. Opening it
+ * for writing (an import, a restriction, a deletion) upgrades it in place; nothing was changed here.
+ */
+export class StoreNeedsUpgradeError extends Error {
+  readonly found: number;
+
+  constructor(path: string, found: number) {
+    super(
+      `store ${path} has schema version ${found} and must be upgraded before it can be read; the upgrade only adds tables and happens the first time a command that writes opens it (for example an import), or delete the store and import again`,
+    );
+    this.name = "StoreNeedsUpgradeError";
+    this.found = found;
+  }
+}
+
 /** The file exists but is not an Assay store. Nothing in it was changed. */
 export class NotAStoreError extends Error {
   constructor(path: string, why: string) {
@@ -127,5 +143,31 @@ export class StoreLocationError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "StoreLocationError";
+  }
+}
+
+/** A copy was asked to be deleted for an artifact the store does not hold. */
+export class ArtifactNotStoredError extends Error {
+  readonly artifact: string;
+
+  constructor(artifact: string) {
+    super(`${artifact} is not an artifact record stored in this project`);
+    this.name = "ArtifactNotStoredError";
+    this.artifact = artifact;
+  }
+}
+
+/**
+ * A copy was asked to be deleted that Assay does not hold. Assay deletes only its own captured
+ * copies, kept in its copy area beside the store; a referenced artifact's bytes stay where the project
+ * keeps them and are never touched. Nothing was changed.
+ */
+export class NotAssayCopyError extends Error {
+  readonly artifact: string;
+
+  constructor(artifact: string, why: string) {
+    super(`Assay holds no copy of ${artifact} to delete: ${why}; nothing was changed`);
+    this.name = "NotAssayCopyError";
+    this.artifact = artifact;
   }
 }

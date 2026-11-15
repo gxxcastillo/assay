@@ -76,6 +76,8 @@ export interface NonCompletion {
 
 /** One trial in the selection, named by the source's own identity. */
 export interface TrialEntry {
+  /** The stored version of the trial's observation, the id `assay export --observation` takes. */
+  readonly id: RecordId<"observation">;
   /** The trial's identity key, the same string assessment members use. */
   readonly identity: string;
   readonly key: ObservationKey;
@@ -85,6 +87,8 @@ export interface TrialEntry {
   readonly billedUsd: number;
   readonly unknownCostCalls: number;
   readonly outputs: number;
+  /** How many of those outputs are artifacts whose Assay copy the user deleted. */
+  readonly deletedOutputs: number;
   /** Whether more than one version of this trial is stored. */
   readonly conflict: boolean;
   /**
@@ -106,7 +110,10 @@ export interface ArtifactEntry {
   /** The trial that holds it as an output, and the role it plays. */
   readonly observation: string;
   readonly role: string;
-  /** The result of verifying now, or `not_checked` when verification was switched off. */
+  /**
+   * The result of verifying now; `deleted` when the user deleted Assay's own copy (recorded in the
+   * store, so shown whether or not verification ran); `not_checked` when verification was switched off.
+   */
   readonly availability: ArtifactAvailability | "not_checked";
   readonly reason: string | null;
 }

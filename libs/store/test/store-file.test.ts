@@ -7,6 +7,7 @@ import {
   ProjectRestrictedError,
   StoreBusyError,
   StoreLocationError,
+  StoreNeedsUpgradeError,
   StoreProjectMismatchError,
   UnsupportedStoreVersionError,
   assertOutsideRepositories,
@@ -43,6 +44,35 @@ describe("store version", () => {
     const row = after.query("PRAGMA user_version").get() as { user_version: number };
     after.close();
     expect(row.user_version).toBe(99);
+  });
+
+  test("upgrades a version 1 store in place when it is opened for writing, keeping every record", () => {
+    const path = join(workspace.directory(), "store.sqlite");
+    const first = workspace.open(path);
+    first.importRecords(unit().records);
+    const before = JSON.stringify(first.counts());
+    first.close();
+    // What a store written before deletions and opt-ins existed looks like.
+    const raw = new Database(path);
+    raw.run("DROP TABLE copy_deletions");
+    raw.run("DROP TABLE destination_opt_ins");
+    raw.run("PRAGMA user_version = 1");
+    raw.close();
+
+    // A handle that must not write refuses it, and leaves it as it was.
+    expect(() => openExistingStore({ project: "demo", path })).toThrow(StoreNeedsUpgradeError);
+    const untouched = new Database(path);
+    expect((untouched.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(1);
+    untouched.close();
+
+    const upgraded = workspace.open(path);
+    expect(JSON.stringify(upgraded.counts())).toBe(before);
+    expect(upgraded.enableDestination("judge-cloud").destination).toBe("judge-cloud");
+    expect(upgraded.deletions()).toEqual([]);
+    const after = new Database(path);
+    expect((after.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(2);
+    after.close();
+    expect(openExistingStore({ project: "demo", path })?.destinations()).toHaveLength(1);
   });
 
   test("refuses a store from before the oldest readable version", () => {

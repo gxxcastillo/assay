@@ -317,6 +317,8 @@ export function formatRun(
                     }${t.unknownCostCalls === 0 ? "" : `, unknown cost ${t.unknownCostCalls}`}`
                   : "calls missing"
               }; ${plural(t.outputs, "output")}${
+                t.deletedOutputs === 0 ? "" : ` (${t.deletedOutputs} deleted)`
+              }${
                 t.derivedFrom === null
                   ? ""
                   : `; derived from ${t.derivedFrom.key === null ? shortId(t.derivedFrom.id) : describeKey(t.derivedFrom.key)} (${shortId(t.derivedFrom.id)})`
@@ -342,7 +344,7 @@ export function formatRun(
     `ARTIFACTS (${report.artifacts.total}${report.artifacts.verified ? ", verified now against the files they point at" : ", not verified"}): ${artifactCounts || "none"}`,
     shownArtifacts.map((a) =>
       indent(
-        `${a.availability.padEnd(12)} ${a.name} (${a.locator}, ${a.size} bytes)${a.reason === null ? "" : ` -- ${a.reason}`}`,
+        `${a.availability.padEnd(12)} ${a.name} (${a.locator}, ${a.size} bytes) ${shortId(a.id)}${a.reason === null ? "" : ` -- ${a.reason}`}`,
       ),
     ),
     options.artifacts || shownArtifacts.length === report.artifacts.total
@@ -416,11 +418,16 @@ function assessmentListingLines(a: AssessmentListing): string[] {
   ];
 }
 
-export function formatListing(listing: ProjectListing, store: { path: string; exists: boolean }): string {
+export function formatListing(
+  listing: ProjectListing,
+  store: { path: string; exists: boolean },
+  controls: readonly string[],
+): string {
   const c = listing.counts;
   const conflicted = Object.entries(c).filter(([, n]) => n.conflicts > 0);
   return lines(
     `project ${listing.project}   store ${store.path}${store.exists ? "" : " (not created yet: nothing has been imported)"}`,
+    ...controls,
     `records (distinct): ${Object.entries(c)
       .map(([kind, n]) => `${kind} ${n.identities}`)
       .join(", ")}`,

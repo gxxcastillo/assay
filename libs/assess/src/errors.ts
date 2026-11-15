@@ -98,11 +98,11 @@ export interface ArtifactProblem {
   readonly artifact: string;
   /** The trial (observation identity) whose output it is. */
   readonly trial: string;
-  readonly availability: "changed" | "missing" | "unverifiable";
+  readonly availability: "changed" | "missing" | "unverifiable" | "deleted";
   readonly reason: string;
 }
 
-/** An output the scorer would read is missing, changed, or cannot be checked. Nothing was scored. */
+/** An output the scorer would read is missing, changed, deleted, or cannot be checked. Nothing was scored. */
 export class ArtifactsNotVerifiedError extends Error {
   readonly problems: readonly ArtifactProblem[];
 

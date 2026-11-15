@@ -20,7 +20,11 @@ interface CommonRequest {
   /** Settings for the scorer and the record; default `{}`. */
   readonly settings?: Json;
   readonly spend?: SpendAuthorization;
-  /** Hosted destinations the project has opted into, by name. Default none. */
+  /**
+   * Hosted destinations to treat as opted into for this call, by name, in addition to those enabled
+   * in the store (`store.enableDestination`), which are always honored. Default none; the command
+   * line passes none, so there an opt-in is the store's alone.
+   */
   readonly optedInDestinations?: readonly string[];
 }
 

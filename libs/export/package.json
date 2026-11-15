@@ -1,0 +1,19 @@
+{
+  "name": "@assay/export",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@assay/adapter-contract": "workspace:*",
+    "@assay/inspect": "workspace:*",
+    "@assay/records": "workspace:*",
+    "@assay/store": "workspace:*"
+  },
+  "devDependencies": {
+    "@assay/compare": "workspace:*",
+    "@assay/testing": "workspace:*"
+  }
+}

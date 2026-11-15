@@ -393,20 +393,32 @@ const artifactSchema = obj({
   contentDigest: digest,
   size: int(0),
   mediaType: optional(str()),
-  /** `captured` means Assay holds a copy; `referenced` means the bytes stay where the project keeps them. */
+  /**
+   * `captured` means Assay holds a copy in its copy area (`<store file>.captured`); the locator is
+   * relative to that area, and the artifact is verified there and nowhere else, so one declared
+   * `captured` whose bytes Assay did not place there reads `missing`. Deleting a copy works only on a
+   * file in that area. No operation of this build places one. `referenced` means the bytes stay where
+   * the project keeps them, and Assay never touches them.
+   */
   custody: oneOf(["captured", "referenced"]),
   locator: str(),
   source: optional(ref("source")),
 });
 export type ArtifactRecord = Infer<typeof artifactSchema>;
 
-/** The outcomes of checking an artifact against its record. Produced by verification on use. */
+/**
+ * The states an artifact is reported in. Most are the outcome of checking the record against the
+ * bytes now at its locator, produced on use. `deleted` is different: it is not found by looking, it is
+ * known because the user deleted Assay's own copy and the store recorded that. It is distinct from
+ * `missing` (nothing there, and nobody said why) and is never stored on the artifact record.
+ */
 export const ARTIFACT_AVAILABILITY = [
   "captured",
   "referenced",
   "changed",
   "missing",
   "unverifiable",
+  "deleted",
 ] as const;
 export type ArtifactAvailability = (typeof ARTIFACT_AVAILABILITY)[number];
 

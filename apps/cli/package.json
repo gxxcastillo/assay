@@ -13,6 +13,7 @@
     "@assay/adapter-contract": "workspace:*",
     "@assay/assess": "workspace:*",
     "@assay/compare": "workspace:*",
+    "@assay/export": "workspace:*",
     "@assay/inspect": "workspace:*",
     "@assay/records": "workspace:*",
     "@assay/run": "workspace:*",

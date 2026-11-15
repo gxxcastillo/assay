@@ -1,9 +1,9 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import type { ProjectListing, RunReport } from "@assay/inspect";
 import { alterSource, writeFrameworkRun } from "@assay/testing";
-import { RUN_MODULE, useCli } from "./support/harness";
+import { RUN_MODULE, downgradeStore, storeVersion, useCli } from "./support/harness";
 import { hangingRunner, importHook } from "./support/run-adapter";
 import type { RunVariant } from "./support/run-adapter";
 import type { TestProject } from "./support/harness";
@@ -272,6 +272,58 @@ describe("refusals", () => {
     expect((await project.cli(runArgs(project, "--mode", "mock"))).code).toBe(10);
     expect(existsSync(project.storePath)).toBe(true);
     expect((await listing(project)).counts).toEqual(before);
+  });
+
+  test("an older store is upgraded by a run that stores something, and left as it was by one that is refused or stores nothing", async () => {
+    const project = cli.create();
+    const plain = writeFrameworkRun(project.runs, { runId: "plain" });
+    expect((await project.cli(["import", plain.location])).code).toBe(0);
+    downgradeStore(project.storePath);
+    const bytes = readFileSync(project.storePath);
+    const untouched = (): boolean => readFileSync(project.storePath).equals(bytes);
+
+    // Refused by the adapter, by a crash, by missing options, and by a run that preserved nothing.
+    withVariant(project, "refuses");
+    expect((await project.cli(runArgs(project, "--mode", "mock"))).code).toBe(10);
+    withVariant(project, "throws");
+    expect((await project.cli(runArgs(project, "--mode", "mock"))).code).toBe(4);
+    expect((await project.cli(["run", "answers"])).code).toBe(2);
+    withVariant(project, "end-of-run");
+    const nothing = await project.cli([
+      "run",
+      "answers",
+      "--output",
+      project.runs,
+      ...live,
+      "--run-id",
+      "np-1",
+      "--options",
+      JSON.stringify({ arms: ["A0-base"], scenarios: 2, repetitions: 2, stopAfter: 1 }),
+      "--json",
+    ]);
+    expect(nothing.json<RunJson>().status).toBe("nothing_preserved");
+    expect(storeVersion(project.storePath)).toBe(1);
+    expect(untouched()).toBe(true);
+
+    // A restricted project is refused with exit 6 from the file as it is.
+    project.writeConfig();
+    expect((await project.cli(["restrict", "--reason", "held for a privacy review"])).code).toBe(0);
+    downgradeStore(project.storePath);
+    const restricted = readFileSync(project.storePath);
+    const blocked = await project.cli(runArgs(project, "--mode", "mock", "--run-id", "m-1"));
+    expect(blocked.code).toBe(6);
+    expect(blocked.stderr).toContain("held for a privacy review");
+    expect(storeVersion(project.storePath)).toBe(1);
+    expect(readFileSync(project.storePath).equals(restricted)).toBe(true);
+
+    // A run that stores something upgrades it in place, and the earlier history is kept.
+    expect((await project.cli(["unrestrict"])).code).toBe(0);
+    downgradeStore(project.storePath);
+    const stored = await project.cli(runArgs(project, "--mode", "mock", "--run-id", "m-1"));
+    expect(stored.stderr).toBe("");
+    expect(stored.code).toBe(0);
+    expect(storeVersion(project.storePath)).toBe(2);
+    expect((await listing(project)).runs.map((r) => r.key.runId).sort()).toEqual(["m-1", "plain"]);
   });
 
   test("a run that preserved nothing creates no store either", async () => {

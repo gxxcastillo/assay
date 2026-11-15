@@ -1,9 +1,10 @@
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, lstatSync, realpathSync, unlinkSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import type { SQLQueryBindings } from "bun:sqlite";
 import type {
   AnyRecord,
+  ArtifactRecord,
   AssessmentRecord,
   EvaluationRecord,
   ObservationRecord,
@@ -25,7 +26,9 @@ import {
 } from "@assay/records";
 import type { AccessOperation, ImportIssue } from "./errors";
 import {
+  ArtifactNotStoredError,
   ImportRejectedError,
+  NotAssayCopyError,
   ProjectRestrictedError,
   RunFinalizedError,
   StoreBusyError,
@@ -38,6 +41,10 @@ import type {
   AccessDecision,
   ActiveRunState,
   AssessmentQuery,
+  CopyDeletion,
+  DeleteCopyOptions,
+  DeleteCopyOutcome,
+  DestinationOptIn,
   EvaluationQuery,
   ImportOutcome,
   ImportReport,
@@ -157,6 +164,53 @@ export function openExistingStore(options: StoreOptions): Store | undefined {
   return new SqliteStore(db, path, options.project, busyTimeoutMs, options.clock ?? (() => new Date()));
 }
 
+/**
+ * What an older store (one `openExistingStore` refuses with `StoreNeedsUpgradeError`) says about the
+ * project's access restriction, read as the file is, without upgrading it, and where its copy area
+ * is. The restriction is held the same way in every readable version. Read-only: the file is not
+ * changed. Returns `undefined` when there is no file, and refuses the same files `openExistingStore`
+ * does.
+ */
+export function readOlderStoreControls(
+  options: StoreOptions,
+): { readonly restriction: Restriction | undefined; readonly copyArea: string } | undefined {
+  assertProjectName(options.project);
+  const path = storePathOf(options);
+  const busyTimeoutMs = busyTimeoutOf(options);
+  if (!existsSync(path)) return undefined;
+  const db = new Database(path, { readonly: true });
+  try {
+    db.run(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
+    const stored = inspectExistingDatabase(db, path, true);
+    if (stored !== options.project) throw new StoreProjectMismatchError(path, stored, options.project);
+    const row = db
+      .query("SELECT project, reason, since FROM restriction WHERE project = ?")
+      .get(options.project) as Restriction | null;
+    return { restriction: row ?? undefined, copyArea: `${path}.captured` };
+  } catch (error) {
+    throw isBusy(error) ? new StoreBusyError(path, busyTimeoutMs, { cause: error }) : error;
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Whether a command may touch the project's evidence, answered for a store that `openExistingStore`
+ * refuses as older than this build (`StoreNeedsUpgradeError`) without upgrading it; a command that
+ * must honor the restriction before it writes anything asks here first (see `readOlderStoreControls`).
+ * Returns `undefined` when there is no file.
+ */
+export function checkOlderStoreAccess(
+  options: StoreOptions,
+  operation: AccessOperation,
+): AccessDecision | undefined {
+  const controls = readOlderStoreControls(options);
+  if (controls === undefined) return undefined;
+  return controls.restriction === undefined
+    ? { allowed: true }
+    : { allowed: false, project: options.project, operation, reason: controls.restriction.reason };
+}
+
 function isBusy(error: unknown): boolean {
   const e = error as { code?: unknown; message?: unknown };
   return (
@@ -166,13 +220,17 @@ function isBusy(error: unknown): boolean {
 }
 
 class SqliteStore implements Store {
+  readonly copyArea: string;
+
   constructor(
     private readonly db: Database,
     readonly path: string,
     readonly project: string,
     private readonly busyTimeoutMs: number,
     private readonly now: () => Date,
-  ) {}
+  ) {
+    this.copyArea = `${path}.captured`;
+  }
 
   // -- plumbing ------------------------------------------------------------------------------
 
@@ -198,14 +256,25 @@ class SqliteStore implements Store {
     }
   }
 
+  /**
+   * Runs a read against one consistent snapshot, without the access check, for what a restricted
+   * project may still read (its own controls). A lock that cannot be had within the timeout is
+   * `StoreBusyError`, as for a write.
+   */
+  private snapshot<T>(work: () => T): T {
+    try {
+      return this.db.transaction(work).deferred();
+    } catch (error) {
+      throw isBusy(error) ? new StoreBusyError(this.path, this.busyTimeoutMs, { cause: error }) : error;
+    }
+  }
+
   /** Runs a read against one consistent snapshot, after the access check every read must pass. */
   private read<T>(work: () => T): T {
-    return this.db
-      .transaction(() => {
-        this.requireAccess("inspect");
-        return work();
-      })
-      .deferred();
+    return this.snapshot(() => {
+      this.requireAccess("inspect");
+      return work();
+    });
   }
 
   private runIdentity(ref: RunRef): string {
@@ -665,6 +734,135 @@ class SqliteStore implements Store {
     });
   }
 
+  // -- deleting Assay's own copies --------------------------------------------------------------
+
+  /**
+   * The order is: write the mark, remove the file, commit. The file and the mark agree whenever
+   * writing the mark or removing the file fails. The one residual window is the commit failing after
+   * the file was removed: the file is gone with no mark, so the artifact reads `missing`; a retry
+   * finds nothing to remove and records the mark with `bytesRemoved` false.
+   */
+  deleteCopy(artifact: RecordId<"artifact">, options: DeleteCopyOptions = {}): DeleteCopyOutcome {
+    const reason = options.reason?.trim();
+    return this.write(() => {
+      const earlier = this.deletionOf(artifact);
+      if (earlier !== undefined) return { result: "already_deleted", deletion: earlier };
+
+      const row = this.one<{ kind: string; body: string }>(
+        "SELECT kind, body FROM records WHERE id = ?",
+        artifact,
+      );
+      if (row === undefined || row.kind !== "artifact") throw new ArtifactNotStoredError(artifact);
+      const record = JSON.parse(row.body) as ArtifactRecord;
+      if (record.custody !== "captured") {
+        throw new NotAssayCopyError(
+          artifact,
+          "it is referenced: the bytes stay where the project keeps them, and Assay never deletes them",
+        );
+      }
+      const target = locateCopy(this.copyArea, record.locator);
+      if (target === "outside") {
+        throw new NotAssayCopyError(
+          artifact,
+          `its locator ${JSON.stringify(record.locator)} is not inside Assay's copy area, so the bytes are not Assay's to delete`,
+        );
+      }
+
+      // The mark is written first, then the file removed, then the transaction commits. A failure to
+      // write the mark leaves the file in place; a failure to remove the file (other than it already
+      // being absent) rolls the mark back, so the file and the store agree. One window remains: the
+      // commit itself failing after the file is gone. The artifact then has no mark and reads
+      // `missing`, not `deleted`; a retry finds the file absent and records the mark with
+      // `bytesRemoved` false, which is true of that call (it removed nothing) though the file was
+      // Assay's until the failed one.
+      const deletedAt = this.now().toISOString();
+      const mark = reason === undefined || reason === "" ? null : reason;
+      this.run(
+        "INSERT INTO copy_deletions (artifact_id, deleted_at, reason, bytes_removed) VALUES (?, ?, ?, ?)",
+        artifact,
+        deletedAt,
+        mark,
+        target === "absent" ? 0 : 1,
+      );
+      let bytesRemoved = false;
+      if (target !== "absent") {
+        try {
+          unlinkSync(target);
+          bytesRemoved = true;
+        } catch (error) {
+          if ((error as { code?: unknown }).code !== "ENOENT") throw error;
+          // Gone between locating it and removing it: the mark says no file was removed.
+          this.run("UPDATE copy_deletions SET bytes_removed = 0 WHERE artifact_id = ?", artifact);
+        }
+      }
+      const deletion: CopyDeletion = {
+        artifact,
+        deletedAt,
+        ...(mark === null ? {} : { reason: mark }),
+        bytesRemoved,
+      };
+      return { result: "deleted", deletion };
+    });
+  }
+
+  private deletionOf(artifact: RecordId<"artifact">): CopyDeletion | undefined {
+    const row = this.one<DeletionRow>(
+      "SELECT artifact_id, deleted_at, reason, bytes_removed FROM copy_deletions WHERE artifact_id = ?",
+      artifact,
+    );
+    return row === undefined ? undefined : deletionOf(row);
+  }
+
+  deletions(): CopyDeletion[] {
+    return this.read(() =>
+      this.all<DeletionRow>(
+        "SELECT artifact_id, deleted_at, reason, bytes_removed FROM copy_deletions ORDER BY rowid",
+      ).map(deletionOf),
+    );
+  }
+
+  // -- hosted-destination opt-in ----------------------------------------------------------------
+
+  /** The opt-ins as stored, for a caller that already holds a transaction. */
+  private destinationRows(): DestinationOptIn[] {
+    return this.all<{ destination: string; since: string; reason: string | null }>(
+      "SELECT destination, since, reason FROM destination_opt_ins ORDER BY destination",
+    ).map((row) => ({
+      destination: row.destination,
+      since: row.since,
+      ...(row.reason === null ? {} : { reason: row.reason }),
+    }));
+  }
+
+  // Readable while the project is restricted: the opt-in is the project's own state, and the export
+  // gate states it alongside the restriction.
+  destinations(): DestinationOptIn[] {
+    return this.snapshot(() => this.destinationRows());
+  }
+
+  enableDestination(destination: string, reason?: string): DestinationOptIn {
+    const name = destination.trim();
+    if (name === "") throw new RangeError("a destination must be named");
+    const why = reason?.trim();
+    return this.write(() => {
+      this.run(
+        "INSERT OR IGNORE INTO destination_opt_ins (destination, since, reason) VALUES (?, ?, ?)",
+        name,
+        this.now().toISOString(),
+        why === undefined || why === "" ? null : why,
+      );
+      const found = this.destinationRows().find((d) => d.destination === name);
+      if (found === undefined) throw new Error("the opt-in was not stored");
+      return found;
+    });
+  }
+
+  disableDestination(destination: string): boolean {
+    return this.write(
+      () => this.run("DELETE FROM destination_opt_ins WHERE destination = ?", destination.trim()).changes > 0,
+    );
+  }
+
   // -- access restriction ---------------------------------------------------------------------
 
   restriction(): Restriction | undefined {
@@ -708,6 +906,58 @@ class SqliteStore implements Store {
 
   close(): void {
     this.db.close();
+  }
+}
+
+interface DeletionRow {
+  readonly artifact_id: string;
+  readonly deleted_at: string;
+  readonly reason: string | null;
+  readonly bytes_removed: number;
+}
+
+function deletionOf(row: DeletionRow): CopyDeletion {
+  return {
+    artifact: row.artifact_id as RecordId<"artifact">,
+    deletedAt: row.deleted_at,
+    ...(row.reason === null ? {} : { reason: row.reason }),
+    bytesRemoved: row.bytes_removed === 1,
+  };
+}
+
+const isInside = (base: string, target: string): boolean => {
+  const rel = relative(base, target);
+  return rel !== "" && rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel);
+};
+
+/**
+ * Finds the file a captured artifact's locator names inside the copy area, for deletion. `outside`
+ * when the locator leaves the area, as text or through a link in a directory it passes through, or
+ * does not name a file; `absent` when nothing is there; otherwise the path of the file itself. A link
+ * as the last component is returned as is, so deleting it removes the link and never its target.
+ */
+function locateCopy(area: string, locator: string): string | "outside" | "absent" {
+  const base = resolve(area);
+  const target = resolve(base, locator);
+  if (!isInside(base, target)) return "outside";
+  let realBase: string;
+  let realParent: string;
+  try {
+    realBase = realpathSync(base);
+    realParent = realpathSync(dirname(target));
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return "absent";
+    throw error;
+  }
+  if (realParent !== realBase && !isInside(realBase, realParent)) return "outside";
+  const path = join(realParent, basename(target));
+  try {
+    return lstatSync(path).isDirectory() ? "outside" : path;
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return "absent";
+    throw error;
   }
 }
 

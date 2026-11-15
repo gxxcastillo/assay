@@ -53,7 +53,10 @@ export interface DelegatedRunRequest {
   /** Adapter-specific options as plain JSON; Assay does not interpret them. Default `{}`. */
   readonly options?: Json;
   readonly spend?: RunSpendAuthorization;
-  /** Hosted destinations the project has opted into, by name. Default none. */
+  /**
+   * Hosted destinations to treat as opted into for this call, by name, in addition to those enabled
+   * in the store (`store.enableDestination`), which are always honored. Default none.
+   */
   readonly optedInDestinations?: readonly string[];
   /** Aborted when the person interrupts the run; passed to the adapter. */
   readonly signal?: AbortSignal;

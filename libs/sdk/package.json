@@ -1,0 +1,17 @@
+{
+  "name": "@assay/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "dependencies": {
+    "@assay/adapter-contract": "workspace:*",
+    "@assay/compare": "workspace:*",
+    "@assay/records": "workspace:*",
+    "@assay/run": "workspace:*",
+    "@assay/testing": "workspace:*"
+  }
+}

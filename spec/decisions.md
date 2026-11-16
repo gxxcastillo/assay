@@ -30,14 +30,11 @@ The comparison used the same existing Sobremesa and Pho evidence and asked:
 
 Adopting directly, wrapping one platform, and building a custom store were separate outcomes; building was chosen. A backend-agnostic abstraction or multiple-backend support is not worthwhile.
 
-## Assay packages inside consumer repositories
+## Assay packages used by consumer repositories
 
-**Decided 2026-11-15 (Gabriel):** the Assay packages used by Sobremesa and Pho live inside
-those existing repositories. Each checkout must carry the Assay code it needs. Assay remains
-the upstream implementation; project-specific adapters remain in their consuming repos.
+**Decided 2026-11-16 (Gabriel), replacing the 2026-11-15 decision to copy the packages into each consumer:** Sobremesa, Pho and any later consumer are developed on the same machine as Assay, and installing them on another machine is not a requirement. A consumer therefore depends on one Assay package, `@assay/sdk`, linked from the sibling Assay checkout with `bun link` (declared as `link:@assay/sdk`). It has two entry points: `@assay/sdk` (the adapter contract, the records, and the comparison-policy types) and `@assay/sdk/testing` (the conformance suite, test workspace, reference adapter and fixtures, and `run`). Consumers import no other `@assay/*` package. Project-specific adapters remain in their consuming repos, and edits in Assay are visible to consumers at once.
 
-The proposed implementation is a committed source snapshot registered as local workspaces,
-with explicit provenance and an update procedure. Registry publication is outside this work.
+Not supported by this decision: a fresh clone, hosted CI or a container build that has no linked Assay checkout cannot install an adapter workspace. Registry publication remains outside this work; it is the way to lift that limit if it ever matters.
 
 ## Open design choices
 

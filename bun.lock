@@ -114,6 +114,17 @@
         "@assay/testing": "workspace:*",
       },
     },
+    "libs/sdk": {
+      "name": "@assay/sdk",
+      "version": "0.1.0",
+      "dependencies": {
+        "@assay/adapter-contract": "workspace:*",
+        "@assay/compare": "workspace:*",
+        "@assay/records": "workspace:*",
+        "@assay/run": "workspace:*",
+        "@assay/testing": "workspace:*",
+      },
+    },
     "libs/store": {
       "name": "@assay/store",
       "version": "0.1.0",
@@ -150,6 +161,8 @@
     "@assay/records": ["@assay/records@workspace:libs/records"],
 
     "@assay/run": ["@assay/run@workspace:libs/run"],
+
+    "@assay/sdk": ["@assay/sdk@workspace:libs/sdk"],
 
     "@assay/store": ["@assay/store@workspace:libs/store"],
 

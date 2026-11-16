@@ -8,7 +8,6 @@ Assay's own tests use invented fixtures only. Adapters live in the project they 
 - [Commands](commands.md): what each command prints, how to read a comparison, and when each fails.
 - [Store](store.md): where evidence is kept, access restriction, and the guarantees around imports.
 - [Adapters and the conformance suite](adapters.md): what a project writes, and the check every adapter must pass.
-- [Vendoring Assay into a project](vendoring.md): taking, updating, and verifying a committed snapshot of Assay's packages.
 
 ## Install and run
 
@@ -20,7 +19,7 @@ bun run check          # type check, lint, format check, dependency-boundary che
 bun apps/cli/src/bin.ts --help
 ```
 
-To use Assay from another repository, that repository carries its own committed copy of the packages in `vendor/assay/` and runs the CLI and the conformance suite from it: see [vendoring](vendoring.md) for taking the copy, installing it, running the CLI, checking it, and updating it. The commands below are the same either way; in a project with the root script `assay` they are `bun run assay <command>`. Run the CLI from the project that has an `assay.config.json`, or pass `--config`.
+To use Assay from another repository on the same machine, link one package, `@assay/sdk`: see [using Assay from another repository](adapters.md#using-assay-from-another-repository). The commands below are the same either way; run the CLI from the project that has an `assay.config.json`, or pass `--config`. From the project's own directory the CLI is `bun <path to the Assay checkout>/apps/cli/src/bin.ts <command>`; the examples write it as `assay <command>`.
 
 ## A first session
 

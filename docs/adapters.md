@@ -142,9 +142,17 @@ registerConformance(adapter, { valid, unsupportedVersion, alter, run: { suite: "
 
 The four checks: `run` is declared consistently (the method and the declaration agree; a runner that can spend says whether it honors spend control); a mock run completes, its output imports, a second import and an import of a copy are no-ops, and no call of a mock run has another origin; a live request is refused by the gate before the runner is called unless it is authorized, capped, and supported (the suite never makes a live request of your adapter, so it spends nothing); and a replay with nothing to replay from is refused by your runner. Not checked: the cap and abort behavior of a live run, a replay's links to its originals, and unfinished runs. `@assay/testing` has a reference `run` (a synthetic runner that writes invented files and calls nothing) that shows all of them.
 
-### Depending on the packages from another repository
+## Using Assay from another repository
 
-The consuming repository carries its own copy of the Assay packages in `vendor/assay/` (made and updated with the snapshot command; see [vendoring](vendoring.md)) and registers it as workspaces. The adapter's package declares its Assay dependencies as `workspace:*`: `@assay/adapter-contract` and `@assay/records` in `dependencies`, `@assay/testing` in `devDependencies`. Not a version range: nothing is published, and a range could be satisfied from a registry (the vendored verifier flags it).
+A consuming repository depends on one Assay package, `@assay/sdk`, and imports nothing else from Assay. The repositories are developed on one machine, so the package is linked from the Assay checkout rather than installed from a registry. Nothing is published.
+
+One-time setup, in the Assay checkout (this registers the package in your own Bun state, under `~/.bun`):
+
+```sh
+cd <Assay checkout>/libs/sdk && bun link
+```
+
+In the consuming repository, the adapter's `package.json` declares it as a normal dependency:
 
 ```json
 {
@@ -152,13 +160,16 @@ The consuming repository carries its own copy of the Assay packages in `vendor/a
   "private": true,
   "type": "module",
   "dependencies": {
-    "@assay/adapter-contract": "workspace:*",
-    "@assay/records": "workspace:*"
-  },
-  "devDependencies": {
-    "@assay/testing": "workspace:*"
+    "@assay/sdk": "link:@assay/sdk"
   }
 }
 ```
 
-Then `bun install` links them from the repository's own files, and `bun test` runs the conformance suite as written above. [Vendoring](vendoring.md#wiring-the-snapshot-into-a-project) has the root `package.json`, the type-check configuration, and the validation script; `bun run vendor:prove-install` in an Assay checkout builds this setup from scratch (its synthetic adapter wraps the reference adapter, so it lists `@assay/testing` under `dependencies`) and runs the conformance suite, the type check, and the CLI against it. Linking an Assay checkout is an [optional development technique](vendoring.md#optional-linking-an-assay-checkout-while-developing), not part of installing.
+Then `bun install` at the repository root links it, and edits in the Assay checkout are seen at once, with no reinstall. The adapter imports from two entry points:
+
+- `@assay/sdk`: the adapter contract (`defineAdapter`, `CONTRACT_VERSION`, the request and output types), the records, and the types of the comparison policy an adapter may supply (`ComparisonPolicy` and the types it uses). It does not import `bun:test`.
+- `@assay/sdk/testing`: `registerConformance`, `useWorkspace`, the reference adapter and fixtures, and `run`, which drives an adapter through Assay's dispatch gate as the CLI does. It imports `bun:test`, so only test files import it.
+
+The CLI is run from the Assay checkout (`bun <Assay checkout>/apps/cli/src/bin.ts`) or after `bun link` in `apps/cli`; it is not a dependency of the adapter. The CLI and the adapter load the same Assay files, so they share one copy of each package.
+
+Limits. `link:@assay/sdk` names a package registered on this machine, so a fresh clone, hosted CI, or a container build cannot install the adapter until `bun link` has been run there, and a `bun.lock` that records the link does not say where the Assay checkout is. Bun's `link:` does not take a path, and `file:` does not work because Assay's packages depend on each other through `workspace:*`. Reinstalling Bun or clearing `~/.bun` drops the registration; run `bun link` again in `libs/sdk`. A version range in the manifest cannot replace the link: nothing is published, so a range would be looked up in a registry and fail.

@@ -110,20 +110,31 @@ interface CommittedWal {
   readonly databasePages: number;
 }
 
+/**
+ * The byte order and header checksum of a WAL whose header verifies, or undefined when there is no usable
+ * header (too short, another magic number, or a checksum that fails).
+ */
+function verifiedWalHeader(wal: Buffer): { bigEndian: boolean; sums: [number, number] } | undefined {
+  if (wal.length < WAL_HEADER_BYTES) return undefined;
+  const magic = wal.readUInt32BE(0);
+  if (magic !== WAL_MAGIC_LITTLE_ENDIAN_SUMS && magic !== WAL_MAGIC_BIG_ENDIAN_SUMS) {
+    return undefined;
+  }
+  const bigEndian = magic === WAL_MAGIC_BIG_ENDIAN_SUMS;
+  const [h0, h1] = walChecksum(wal, 0, 24, bigEndian, [0, 0]);
+  if (h0 !== wal.readUInt32BE(24) || h1 !== wal.readUInt32BE(28)) return undefined;
+  return { bigEndian, sums: [h0, h1] };
+}
+
 /** The committed frames of a WAL file, as SQLite's recovery would find them. */
 function committedWal(wal: Buffer, pageSize: number): CommittedWal {
   const none = { pages: new Map<number, number>(), databasePages: 0 };
-  if (wal.length < WAL_HEADER_BYTES) return none;
-  const magic = wal.readUInt32BE(0);
-  if (magic !== WAL_MAGIC_LITTLE_ENDIAN_SUMS && magic !== WAL_MAGIC_BIG_ENDIAN_SUMS) {
-    return none;
-  }
-  const bigEndian = magic === WAL_MAGIC_BIG_ENDIAN_SUMS;
   // As in SQLite's recovery, the header checksum comes first: a header that
   // does not verify is not a header (the WAL is treated as empty), so only a
   // verified header can state a format version that is refused.
-  const [h0, h1] = walChecksum(wal, 0, 24, bigEndian, [0, 0]);
-  if (h0 !== wal.readUInt32BE(24) || h1 !== wal.readUInt32BE(28)) return none;
+  const header = verifiedWalHeader(wal);
+  if (header === undefined) return none;
+  const { bigEndian } = header;
   if (wal.readUInt32BE(4) !== WAL_FORMAT_VERSION) {
     throw new SnapshotFormatError(
       `the write-ahead log has format version ${wal.readUInt32BE(4)}, which is not understood`,
@@ -139,7 +150,7 @@ function committedWal(wal: Buffer, pageSize: number): CommittedWal {
   const committed = new Map<number, number>();
   let pending = new Map<number, number>();
   let databasePages = 0;
-  let sums: [number, number] = [h0, h1];
+  let sums = header.sums;
   for (let frame = WAL_HEADER_BYTES; frame + frameBytes <= wal.length; frame += frameBytes) {
     if (wal.readUInt32BE(frame + 8) !== salt1 || wal.readUInt32BE(frame + 12) !== salt2) {
       break;
@@ -164,15 +175,7 @@ function committedWal(wal: Buffer, pageSize: number): CommittedWal {
 
 /** The page size a valid WAL header states, or undefined when there is no usable WAL header. */
 function walPageSize(wal: Buffer): number | undefined {
-  if (wal.length < WAL_HEADER_BYTES) return undefined;
-  const magic = wal.readUInt32BE(0);
-  if (magic !== WAL_MAGIC_LITTLE_ENDIAN_SUMS && magic !== WAL_MAGIC_BIG_ENDIAN_SUMS) {
-    return undefined;
-  }
-  const [h0, h1] = walChecksum(wal, 0, 24, magic === WAL_MAGIC_BIG_ENDIAN_SUMS, [0, 0]);
-  if (h0 !== wal.readUInt32BE(24) || h1 !== wal.readUInt32BE(28)) {
-    return undefined;
-  }
+  if (verifiedWalHeader(wal) === undefined) return undefined;
   const size = wal.readUInt32BE(8);
   return size >= 512 && size <= 65536 && (size & (size - 1)) === 0 ? size : undefined;
 }

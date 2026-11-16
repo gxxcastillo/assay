@@ -32,13 +32,23 @@ export class GitStateError extends Error {
 /** A commit id as Git writes one: 7 to 40 hex digits (an abbreviation or a SHA-1 id) or the 64 of a SHA-256 id. */
 const COMMIT = /^(?:[0-9a-f]{7,40}|[0-9a-f]{64})$/i;
 
+/** Runs git in `repository` and returns its output; `stderr` says whether git's error text is kept ("pipe") or dropped. */
+function run(
+  repository: string,
+  args: string[],
+  stderr: "pipe" | "ignore",
+  limits: { maxBuffer?: number } = {},
+): Buffer {
+  return execFileSync("git", ["--literal-pathspecs", ...args], {
+    cwd: repository,
+    stdio: ["ignore", "pipe", stderr],
+    ...limits,
+  });
+}
+
 function git(repository: string, args: string[]): string {
   try {
-    return execFileSync("git", ["--literal-pathspecs", ...args], {
-      cwd: repository,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    return run(repository, args, "pipe").toString("utf8");
   } catch (error) {
     const text =
       error instanceof Error && "stderr" in error ? String((error as { stderr: unknown }).stderr).trim() : "";
@@ -112,11 +122,7 @@ export interface GitObjects {
 
 function gitText(repository: string, args: string[]): string | undefined {
   try {
-    return execFileSync("git", ["--literal-pathspecs", ...args], {
-      cwd: repository,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
+    return run(repository, args, "ignore").toString("utf8").trim();
   } catch {
     return undefined;
   }
@@ -124,9 +130,7 @@ function gitText(repository: string, args: string[]): string | undefined {
 
 function digestAt(repository: string, commit: string, path: string): string | undefined {
   try {
-    const content = execFileSync("git", ["--literal-pathspecs", "cat-file", "blob", `${commit}:${path}`], {
-      cwd: repository,
-      stdio: ["ignore", "pipe", "ignore"],
+    const content = run(repository, ["cat-file", "blob", `${commit}:${path}`], "ignore", {
       maxBuffer: 64 * 1024 * 1024,
     });
     return createHash("sha256").update(content).digest("hex");
@@ -140,37 +144,32 @@ export function openGitObjects(repository: string): GitObjects {
   const commits = new Map<string, string>();
   const blobs = new Map<string, string>();
   const digests = new Map<string, string>();
-  const remember = (
+  // Only a hex id is passed on (so a value starting with "-" is never read as an option), in the lower
+  // case Git writes; anything else is answered without asking Git.
+  const lookup = (
     kept: Map<string, string>,
-    key: string,
-    ask: () => string | undefined,
+    commit: string,
+    path: string | undefined,
+    ask: (id: string) => string | undefined,
   ): string | undefined => {
+    if (!COMMIT.test(commit)) return undefined;
+    const id = commit.toLowerCase();
+    const key = path === undefined ? id : `${id}\0${path}`;
     const known = kept.get(key);
     if (known !== undefined) return known;
-    const answer = ask();
+    const answer = ask(id);
     if (answer !== undefined) kept.set(key, answer);
     return answer;
   };
   return {
-    // Only a hex id is passed on (so a value starting with "-" is never read as an option), in the lower
-    // case Git writes.
     commit: (commit) =>
-      !COMMIT.test(commit)
-        ? undefined
-        : remember(commits, commit.toLowerCase(), () =>
-            gitText(repository, ["rev-parse", "--verify", "--quiet", `${commit.toLowerCase()}^{commit}`]),
-          ),
+      lookup(commits, commit, undefined, (id) =>
+        gitText(repository, ["rev-parse", "--verify", "--quiet", `${id}^{commit}`]),
+      ),
     blob: (commit, path) =>
-      !COMMIT.test(commit)
-        ? undefined
-        : remember(blobs, `${commit.toLowerCase()}\0${path}`, () =>
-            gitText(repository, ["rev-parse", "--verify", "--quiet", `${commit.toLowerCase()}:${path}`]),
-          ),
-    digest: (commit, path) =>
-      !COMMIT.test(commit)
-        ? undefined
-        : remember(digests, `${commit.toLowerCase()}\0${path}`, () =>
-            digestAt(repository, commit.toLowerCase(), path),
-          ),
+      lookup(blobs, commit, path, (id) =>
+        gitText(repository, ["rev-parse", "--verify", "--quiet", `${id}:${path}`]),
+      ),
+    digest: (commit, path) => lookup(digests, commit, path, (id) => digestAt(repository, id, path)),
   };
 }

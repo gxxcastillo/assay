@@ -4,11 +4,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, unlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { GitStateError, openGitObjects, readFileState, repositoryRoot } from "../src/index";
-import { type TempRepo, sha256Supported, tempRepo } from "./repo";
+import { type TempRepo, sha256Supported, tempRepo, withDirectory } from "./repo";
 
 const FILES = ["src/a.txt", "data/b.txt"];
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -121,12 +120,9 @@ describe("readFileState", () => {
   });
 
   test("refuses to say anything for a directory that is not a repository, or a repository with no commit", () => {
-    const plain = mkdtempSync(join(tmpdir(), "assay-git-plain-"));
-    try {
+    withDirectory("assay-git-plain-", (plain) => {
       expect(() => readFileState(plain, FILES)).toThrow(GitStateError);
-    } finally {
-      rmSync(plain, { recursive: true, force: true });
-    }
+    });
     const empty = tempRepo();
     try {
       empty.write("src/a.txt", "x\n");
@@ -138,8 +134,7 @@ describe("readFileState", () => {
   });
 
   test("an error names the git command and the repository, then what git said", () => {
-    const plain = mkdtempSync(join(tmpdir(), "assay-git-plain-"));
-    try {
+    withDirectory("assay-git-plain-", (plain) => {
       let message = "";
       try {
         readFileState(plain, FILES);
@@ -149,9 +144,7 @@ describe("readFileState", () => {
       expect(message).toMatch(
         new RegExp(`^git rev-parse failed in ${plain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: .+`),
       );
-    } finally {
-      rmSync(plain, { recursive: true, force: true });
-    }
+    });
   });
 
   test("a repository whose ids are SHA-256 is refused, since a state records a 40-digit commit", () => {
@@ -250,13 +243,10 @@ describe("repositoryRoot", () => {
   });
 
   test("throws a GitStateError for a directory in no repository, and for one that is not there", () => {
-    const plain = mkdtempSync(join(tmpdir(), "assay-git-plain-"));
-    try {
+    withDirectory("assay-git-plain-", (plain) => {
       expect(() => repositoryRoot(plain)).toThrow(GitStateError);
       expect(() => repositoryRoot(join(plain, "missing"))).toThrow(GitStateError);
-    } finally {
-      rmSync(plain, { recursive: true, force: true });
-    }
+    });
   });
 });
 
@@ -387,9 +377,8 @@ describe("openGitObjects", () => {
   });
 
   test("never keeps a failure: the same question is asked again and answered once git can", () => {
-    const later = mkdtempSync(join(tmpdir(), "assay-git-later-"));
-    const target = join(later, "clone");
-    try {
+    withDirectory("assay-git-later-", (later) => {
+      const target = join(later, "clone");
       const objects = openGitObjects(target);
       // Nothing is run when the lookups are made, so a repository that is not there yet is not an error.
       expect(objects.commit(second)).toBeUndefined();
@@ -399,9 +388,7 @@ describe("openGitObjects", () => {
       expect(objects.commit(second)).toBe(second);
       expect(objects.blob(second, "src/a.txt")).toBe(repo.git("rev-parse", `${second}:src/a.txt`));
       expect(objects.digest(second, "src/a.txt")).toBe(sha256("alpha 2\n"));
-    } finally {
-      rmSync(later, { recursive: true, force: true });
-    }
+    });
   });
 
   test("a file missing now and committed later is found by the same instance", () => {

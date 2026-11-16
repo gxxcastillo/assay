@@ -54,6 +54,16 @@ export function tempRepo(options: { readonly objectFormat?: "sha1" | "sha256" } 
   };
 }
 
+/** Runs `use` with an empty temporary directory that is not a repository, and removes it afterwards. */
+export function withDirectory<T>(prefix: string, use: (directory: string) => T): T {
+  const directory = mkdtempSync(join(tmpdir(), prefix));
+  try {
+    return use(directory);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
 /** Whether this machine's Git can make a SHA-256 repository. */
 export function sha256Supported(): boolean {
   try {

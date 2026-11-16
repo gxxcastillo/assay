@@ -122,8 +122,13 @@
         "@assay/compare": "workspace:*",
         "@assay/records": "workspace:*",
         "@assay/run": "workspace:*",
+        "@assay/sqlite-snapshot": "workspace:*",
         "@assay/testing": "workspace:*",
       },
+    },
+    "libs/sqlite-snapshot": {
+      "name": "@assay/sqlite-snapshot",
+      "version": "0.1.0",
     },
     "libs/store": {
       "name": "@assay/store",
@@ -163,6 +168,8 @@
     "@assay/run": ["@assay/run@workspace:libs/run"],
 
     "@assay/sdk": ["@assay/sdk@workspace:libs/sdk"],
+
+    "@assay/sqlite-snapshot": ["@assay/sqlite-snapshot@workspace:libs/sqlite-snapshot"],
 
     "@assay/store": ["@assay/store@workspace:libs/store"],
 

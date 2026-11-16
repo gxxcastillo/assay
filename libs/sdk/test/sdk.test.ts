@@ -1,17 +1,52 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import * as contract from "@assay/adapter-contract";
 import * as records from "@assay/records";
 import * as run from "@assay/run";
+import * as sqliteSnapshot from "@assay/sqlite-snapshot";
 import * as testing from "@assay/testing";
 import * as conformance from "@assay/testing/conformance";
 import * as workspace from "@assay/testing/workspace";
 import * as sdk from "../src/index";
+import * as sdkSqlite from "../src/sqlite";
 import * as sdkTesting from "../src/testing";
 
 const root = join(import.meta.dir, "..");
 const libs = join(root, "..");
+
+/** Every module specifier, outside this workspace's own source, that loading `file` can reach at run time. */
+function externalImports(file: string, seen = new Set<string>()): Set<string> {
+  const external = new Set<string>();
+  if (seen.has(file)) return external;
+  seen.add(file);
+  for (const { path } of new Bun.Transpiler({ loader: "ts" }).scanImports(readFileSync(file, "utf8"))) {
+    const target = path.startsWith(".") ? resolveRelative(file, path) : resolveAssay(path);
+    if (target === undefined) external.add(path);
+    else for (const name of externalImports(target, seen)) external.add(name);
+  }
+  return external;
+}
+
+function resolveRelative(from: string, specifier: string): string | undefined {
+  const base = resolve(dirname(from), specifier);
+  return [base, `${base}.ts`, join(base, "index.ts")].find(
+    (path) => path.endsWith(".ts") && existsSync(path),
+  );
+}
+
+/** The source file of an `@assay/<package>[/<subpath>]` specifier, from that package's `exports`. */
+function resolveAssay(specifier: string): string | undefined {
+  const [scope, name, ...subpath] = specifier.split("/");
+  if (scope !== "@assay" || name === undefined) return undefined;
+  const dir = join(libs, name);
+  const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as {
+    exports: Record<string, string>;
+  };
+  const target = manifest.exports[subpath.length === 0 ? "." : `./${subpath.join("/")}`];
+  if (target === undefined) throw new Error(`${specifier} is not an export of ${name}`);
+  return join(dir, target);
+}
 
 describe("@assay/sdk", () => {
   test("the main entry point is exactly the contract and the records", () => {
@@ -23,6 +58,28 @@ describe("@assay/sdk", () => {
   test("the contract and the records share no name", () => {
     const names = new Set(Object.keys(contract));
     expect(Object.keys(records).filter((name) => names.has(name))).toEqual([]);
+  });
+
+  test("the sqlite entry point is exactly the snapshot library's exports", () => {
+    expect(Object.keys(sdkSqlite).sort()).toEqual(Object.keys(sqliteSnapshot).sort());
+    for (const [name, value] of Object.entries(sqliteSnapshot))
+      expect(({ ...sdkSqlite } as Record<string, unknown>)[name]).toBe(value);
+  });
+
+  test("the sqlite entry point shares no name with the main entry point", () => {
+    const names = new Set(Object.keys(sdk));
+    expect(Object.keys(sdkSqlite).filter((name) => names.has(name))).toEqual([]);
+  });
+
+  test("the main entry point never loads bun:sqlite, bun:test or a consumer's package; the others do, as stated", () => {
+    // A consumer's tests may run outside Bun (Vitest), where `bun:*` cannot load, so the main entry point's
+    // import chain is checked, not just its own file.
+    const main = externalImports(join(root, "src", "index.ts"));
+    expect([...main].filter((name) => /^(bun:|@pho\/|@sobremesa\/)/.test(name))).toEqual([]);
+
+    // The check can see through the workspace: the entry points that need `bun:*` do reach it.
+    expect(externalImports(join(root, "src", "sqlite.ts"))).toContain("bun:sqlite");
+    expect(externalImports(join(root, "src", "testing.ts"))).toContain("bun:test");
   });
 
   test("the testing entry point is exactly the testing, conformance, workspace and run exports", () => {
@@ -71,7 +128,7 @@ describe("@assay/sdk", () => {
       dependencies: Record<string, string>;
     };
     const imported = new Set<string>();
-    for (const file of ["index.ts", "testing.ts"]) {
+    for (const file of ["index.ts", "sqlite.ts", "testing.ts"]) {
       for (const match of readFileSync(join(root, "src", file), "utf8").matchAll(/from "(@assay\/[^"/]+)/g))
         imported.add(match[1] ?? "");
     }

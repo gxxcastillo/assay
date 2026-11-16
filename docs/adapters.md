@@ -165,9 +165,10 @@ In the consuming repository, the adapter's `package.json` declares it as a norma
 }
 ```
 
-Then `bun install` at the repository root links it, and edits in the Assay checkout are seen at once, with no reinstall. The adapter imports from two entry points:
+Then `bun install` at the repository root links it, and edits in the Assay checkout are seen at once, with no reinstall. The adapter imports from these entry points:
 
 - `@assay/sdk`: the adapter contract (`defineAdapter`, `CONTRACT_VERSION`, the request and output types), the records, and the types of the comparison policy an adapter may supply (`ComparisonPolicy` and the types it uses). It does not import `bun:test`.
+- `@assay/sdk/sqlite`: `openSnapshot(path)`, a private, read-only, in-memory copy of a live SQLite database (including what only its `-wal` file holds) made without opening the source with SQLite or writing anything beside it, and `SnapshotError`, the base class of its three refusals (`SnapshotFormatError`, `SnapshotBusyError`, `SnapshotReadError`). It imports `bun:sqlite`, which is why it is not part of the main entry point; import it only where Bun runs the code. See [the library's README](../libs/sqlite-snapshot/README.md).
 - `@assay/sdk/testing`: `registerConformance`, `useWorkspace`, the reference adapter and fixtures, and `run`, which drives an adapter through Assay's dispatch gate as the CLI does. It imports `bun:test`, so only test files import it.
 
 The CLI is run from the Assay checkout (`bun <Assay checkout>/apps/cli/src/bin.ts`) or after `bun link` in `apps/cli`; it is not a dependency of the adapter. The CLI and the adapter load the same Assay files, so they share one copy of each package.

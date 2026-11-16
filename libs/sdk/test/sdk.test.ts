@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import * as contract from "@assay/adapter-contract";
+import * as git from "@assay/git";
 import * as records from "@assay/records";
 import * as run from "@assay/run";
 import * as sqliteSnapshot from "@assay/sqlite-snapshot";
@@ -49,15 +50,25 @@ function resolveAssay(specifier: string): string | undefined {
 }
 
 describe("@assay/sdk", () => {
-  test("the main entry point is exactly the contract and the records", () => {
-    expect(Object.keys(sdk).sort()).toEqual([...Object.keys(contract), ...Object.keys(records)].sort());
-    for (const [name, value] of Object.entries({ ...contract, ...records }))
+  test("the main entry point is exactly the contract, the Git library and the records", () => {
+    expect(Object.keys(sdk).sort()).toEqual(
+      [...Object.keys(contract), ...Object.keys(git), ...Object.keys(records)].sort(),
+    );
+    for (const [name, value] of Object.entries({ ...contract, ...git, ...records }))
       expect(({ ...sdk } as Record<string, unknown>)[name]).toBe(value);
   });
 
-  test("the contract and the records share no name", () => {
-    const names = new Set(Object.keys(contract));
-    expect(Object.keys(records).filter((name) => names.has(name))).toEqual([]);
+  test("the contract, the Git library and the records share no name", () => {
+    const seen = new Map<string, string>();
+    const clashes: string[] = [];
+    for (const [from, exports] of Object.entries({ contract, git, records })) {
+      for (const name of Object.keys(exports)) {
+        const earlier = seen.get(name);
+        if (earlier !== undefined) clashes.push(`${name}: ${earlier} and ${from}`);
+        seen.set(name, from);
+      }
+    }
+    expect(clashes).toEqual([]);
   });
 
   test("the sqlite entry point is exactly the snapshot library's exports", () => {
@@ -117,7 +128,7 @@ describe("@assay/sdk", () => {
       .map((name) => name.trim())
       .filter(Boolean);
     expect(types.length).toBeGreaterThan(0);
-    const others = ["adapter-contract", "records"]
+    const others = ["adapter-contract", "git", "records"]
       .map((lib) => readFileSync(join(libs, lib, "src", "index.ts"), "utf8"))
       .join("\n");
     for (const name of types) expect(new RegExp(`\\b${name}\\b`).test(others)).toBe(false);

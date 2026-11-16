@@ -85,6 +85,10 @@
         "@assay/testing": "workspace:*",
       },
     },
+    "libs/git": {
+      "name": "@assay/git",
+      "version": "0.1.0",
+    },
     "libs/inspect": {
       "name": "@assay/inspect",
       "version": "0.1.0",
@@ -120,6 +124,7 @@
       "dependencies": {
         "@assay/adapter-contract": "workspace:*",
         "@assay/compare": "workspace:*",
+        "@assay/git": "workspace:*",
         "@assay/records": "workspace:*",
         "@assay/run": "workspace:*",
         "@assay/sqlite-snapshot": "workspace:*",
@@ -160,6 +165,8 @@
     "@assay/compare": ["@assay/compare@workspace:libs/compare"],
 
     "@assay/export": ["@assay/export@workspace:libs/export"],
+
+    "@assay/git": ["@assay/git@workspace:libs/git"],
 
     "@assay/inspect": ["@assay/inspect@workspace:libs/inspect"],
 

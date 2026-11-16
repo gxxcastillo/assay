@@ -1,5 +1,5 @@
 import { builtinModules } from "node:module";
-import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { PROJECT_CODE_LOADERS, type Allowlist } from "./allowlist";
 import { scanImports } from "./imports";
@@ -275,7 +275,5 @@ function resolveRelative(root: string, fromDir: string, specifier: string): stri
     `${base}/index.js`,
   ];
   if (base.endsWith(".js")) candidates.push(`${base.slice(0, -3)}.ts`);
-  return candidates.find(
-    (candidate) => existsSync(join(root, candidate)) && isRegularFile(join(root, candidate)),
-  );
+  return candidates.find((candidate) => isRegularFile(join(root, candidate)));
 }

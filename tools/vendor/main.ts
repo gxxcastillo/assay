@@ -4,9 +4,6 @@ import { ALLOWLIST } from "./allowlist";
 import { SnapshotError, deriveFileSet } from "./closure";
 import { recover, snapshot } from "./snapshot";
 
-// Usage: bun tools/vendor/main.ts --target <consumer repo root> [--bun-version <x.y.z>] [--dry-run]
-//                                 [--discard-local-edits] [--recover] [--source <assay root>] [--list]
-
 const USAGE = `usage: bun tools/vendor/main.ts --target <consumer repository root> [options]
 
   --bun-version <x.y.z>    Bun version verified in the consumer (stated in the generated README);

@@ -6,7 +6,7 @@ import type { SourceState } from "./source";
 // Shared fixtures for the vendoring tests: a small synthetic Assay-shaped workspace (never the real
 // store, corpus, or any sibling repository), temp-dir helpers, and a git helper for synthetic repos.
 
-export const REAL_VERIFY = join(import.meta.dir, "verify.ts");
+const REAL_VERIFY = join(import.meta.dir, "verify.ts");
 
 export function write(root: string, files: Record<string, string | Uint8Array>): void {
   for (const [path, content] of Object.entries(files)) {

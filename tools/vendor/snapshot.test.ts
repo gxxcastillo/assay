@@ -21,6 +21,7 @@ import {
   SYNTHETIC,
   git,
   gitInitAndCommit,
+  manifest,
   stubState,
   syntheticFiles,
   treeState,
@@ -202,7 +203,7 @@ describe("running it again", () => {
     write(source, {
       "libs/alpha/src/helper.ts": 'import { more } from "./more";\nexport const helper = more;\n',
       "libs/alpha/src/more.ts": "export const more = 5;\n",
-      "libs/beta/package.json": manifest2(),
+      "libs/beta/package.json": betaManifest(),
       "apps/tool/src/main.ts": 'import { beta } from "@assay/beta";\nexport const main = () => beta;\n',
     });
     rmSync(join(source, "libs/beta/src/extra.ts"));
@@ -279,7 +280,7 @@ describe("local edits", () => {
     write(LIVE(), { "libs/beta/src/extra.ts": "export const extra = 'local';\n" });
     // Upstream drops the extra export and the file.
     write(source, {
-      "libs/beta/package.json": manifest2(),
+      "libs/beta/package.json": betaManifest(),
       "apps/tool/src/main.ts": 'import { beta } from "@assay/beta";\nexport const main = () => beta;\n',
     });
     rmSync(join(source, "libs/beta/src/extra.ts"));
@@ -347,7 +348,7 @@ describe("owned paths that are not regular files", () => {
     rmSync(join(LIVE(), "libs/beta/src/extra.ts"));
     symlinkSync(join(scratch, "elsewhere.ts"), join(LIVE(), "libs/beta/src/extra.ts"));
     write(source, {
-      "libs/beta/package.json": manifest2(),
+      "libs/beta/package.json": betaManifest(),
       "apps/tool/src/main.ts": 'import { beta } from "@assay/beta";\nexport const main = () => beta;\n',
     });
     rmSync(join(source, "libs/beta/src/extra.ts"));
@@ -522,16 +523,16 @@ describe("what the source must satisfy", () => {
     write(source, {
       "libs/beta/src/index.ts": 'import { alpha } from "@assay/alpha";\nexport const beta = alpha;\n',
     });
-    write(source, { "libs/beta/package.json": manifest2({ dependencies: { "@assay/alpha": "^0.1.0" } }) });
+    write(source, { "libs/beta/package.json": betaManifest({ dependencies: { "@assay/alpha": "^0.1.0" } }) });
     expect(failure()).toContain('not "workspace:*"');
-    write(source, { "libs/beta/package.json": manifest2({ private: false }) });
+    write(source, { "libs/beta/package.json": betaManifest({ private: false }) });
     expect(failure()).toContain("must be private");
   });
 
   test("a package named like a Node built-in is refused when declared, not when it is the built-in", () => {
     const beta = (importLine: string, deps: Record<string, string> = {}) =>
       write(source, {
-        "libs/beta/package.json": manifest2({
+        "libs/beta/package.json": betaManifest({
           exports: { ".": "./src/index.ts", "./extra": "./src/extra.ts" },
           dependencies: { "@assay/alpha": "workspace:*", ...deps },
         }),
@@ -700,20 +701,12 @@ describe("git provenance", () => {
   });
 });
 
-function manifest2(extra: Record<string, unknown> = {}): string {
-  return `${JSON.stringify(
-    {
-      name: "@assay/beta",
-      version: "0.1.0",
-      private: true,
-      type: "module",
-      exports: { ".": "./src/index.ts" },
-      dependencies: { "@assay/alpha": "workspace:*" },
-      ...extra,
-    },
-    null,
-    2,
-  )}\n`;
+function betaManifest(extra: Record<string, unknown> = {}): string {
+  return manifest("@assay/beta", {
+    exports: { ".": "./src/index.ts" },
+    dependencies: { "@assay/alpha": "workspace:*" },
+    ...extra,
+  });
 }
 
 describe("a failed or interrupted update", () => {

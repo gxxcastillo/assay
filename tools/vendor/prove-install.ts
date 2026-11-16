@@ -26,6 +26,7 @@ import {
   workspacePackageDirs,
 } from "./prove-checks";
 import type { ImportCounts, ResolutionRow } from "./prove-checks";
+import type { UpstreamRecord } from "./verify";
 
 // Proof that a vendored snapshot installs and works in an isolated, disposable consumer repository.
 //
@@ -148,6 +149,23 @@ function must(ran: Ran, what: string): Ran {
   return ran;
 }
 
+/** The tree's uncommitted changes, as `git status --porcelain` prints them. */
+function porcelain(cwd: string): string {
+  return must(git(cwd, "status", "--porcelain"), "git status").out;
+}
+
+function readRecord(): UpstreamRecord {
+  return JSON.parse(readFileSync(join(CONSUMER, "vendor/assay/UPSTREAM.json"), "utf8")) as UpstreamRecord;
+}
+
+/** The snapshot command, run from the Assay checkout under test into the consumer. */
+function snapshotCommand(...extra: string[]): Ran {
+  return sh(
+    [BUN, join(args.source, "tools/vendor/main.ts"), "--source", args.source, "--target", CONSUMER, ...extra],
+    WORK,
+  );
+}
+
 function tail(text: string, lines = 25): string {
   return text.trimEnd().split("\n").slice(-lines).join("\n");
 }
@@ -196,6 +214,8 @@ function sizeOf(dir: string, skip?: (name: string) => boolean): { files: number;
 
 const mb = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
+// The directory name of each snapshotted package is its `@assay/<name>` name.
+// Kept as its own list on purpose: the proof must not trust the allowlist it is proving.
 const ASSAY_PACKAGES = [
   "adapter-contract",
   "artifacts",
@@ -326,7 +346,7 @@ console.log(JSON.stringify({ location: built.location, runId: built.runId }));
   );
 }
 
-const state: { source?: { location: string; runId: string }; lockBefore?: string; commit?: string } = {};
+const state: { source?: { location: string; runId: string }; lockBefore?: string } = {};
 
 console.log(`prove-install: work directory ${WORK}`);
 console.log(`prove-install: Assay checkout ${args.source}, Bun ${BUN} ${BUN_VERSION}`);
@@ -350,32 +370,15 @@ step("scaffold the synthetic consumer", () => {
 });
 
 step("snapshot: dry run, then the real thing, then again", () => {
-  const snapshot = (...extra: string[]): Ran =>
-    sh(
-      [
-        BUN,
-        join(args.source, "tools/vendor/main.ts"),
-        "--source",
-        args.source,
-        "--target",
-        CONSUMER,
-        ...extra,
-      ],
-      WORK,
-    );
   const head = must(git(args.source, "rev-parse", "HEAD"), "git rev-parse").out.trim();
-  const dry = must(snapshot("--dry-run", "--bun-version", BUN_VERSION), "dry run");
+  const dry = must(snapshotCommand("--dry-run", "--bun-version", BUN_VERSION), "dry run");
   check(dry.out.includes("would update"), `dry run did not report an update: ${dry.out}`);
   check(!existsSync(join(CONSUMER, "vendor")), "the dry run wrote files");
-  const first = must(snapshot("--bun-version", BUN_VERSION), "snapshot");
+  const first = must(snapshotCommand("--bun-version", BUN_VERSION), "snapshot");
   check(first.out.includes("vendor/assay updated"), `unexpected output: ${first.out}`);
-  const record = JSON.parse(readFileSync(join(CONSUMER, "vendor/assay/UPSTREAM.json"), "utf8")) as {
-    source: { commit: string };
-    owned: string[];
-    packages: unknown[];
-  };
+  const record = readRecord();
   check(record.source.commit === head, `recorded commit ${record.source.commit} is not HEAD ${head}`);
-  const again = must(snapshot("--bun-version", BUN_VERSION), "second snapshot");
+  const again = must(snapshotCommand("--bun-version", BUN_VERSION), "second snapshot");
   check(again.out.includes("unchanged"), `a repeat was not a no-op: ${again.out}`);
   const total = sizeOf(join(CONSUMER, "vendor/assay"));
   measurements.push(
@@ -531,10 +534,7 @@ step(
     )
       .out.split("\n")
       .map((line) => line.trim());
-    const record = JSON.parse(readFileSync(join(CONSUMER, "vendor/assay/UPSTREAM.json"), "utf8")) as {
-      files: Record<string, string>;
-    };
-    const vendored = Object.keys(record.files).filter((p) => p.endsWith(".ts"));
+    const vendored = Object.keys(readRecord().files).filter((p) => p.endsWith(".ts"));
     const missing = vendored.filter((p) => !listed.some((l) => l.endsWith(`/vendor/assay/${p}`)));
     check(
       missing.length === 0,
@@ -619,33 +619,30 @@ step("the CLI: help, import, list, show, from the consumer", () => {
 step("the CLI loads the configured adapter from a different working directory", () => {
   const config = join(CONSUMER, "assay.config.json");
   const source = state.source;
-  check(source !== undefined, "no source was made");
+  if (source === undefined) throw new Error("no source was made");
   const cli = join(CONSUMER, "vendor/assay/apps/cli/src/bin.ts");
   const viaFlag = must(
     sh([BUN, cli, "list", "--config", config, "--store", SCRATCH_STORE], OUTSIDE),
     "list --config from elsewhere",
   );
-  check(viaFlag.out.includes(source?.runId ?? "?"), "list via --config does not show the run");
+  check(viaFlag.out.includes(source.runId), "list via --config does not show the run");
   const viaEnv = must(
-    sh([BUN, cli, "show", source?.runId ?? "", "--store", SCRATCH_STORE], OUTSIDE, { ASSAY_CONFIG: config }),
+    sh([BUN, cli, "show", source.runId, "--store", SCRATCH_STORE], OUTSIDE, { ASSAY_CONFIG: config }),
     "show via ASSAY_CONFIG from elsewhere",
   );
-  check(viaEnv.out.includes(source?.runId ?? "?"), "show via ASSAY_CONFIG does not name the run");
+  check(viaEnv.out.includes(source.runId), "show via ASSAY_CONFIG does not name the run");
   const nested = must(
     sh([BUN, cli, "list", "--store", SCRATCH_STORE], join(CONSUMER, "libs/assay-adapter/test")),
     "list from a subdirectory",
   );
-  check(
-    nested.out.includes(source?.runId ?? "?"),
-    "list from a subdirectory does not find the configuration",
-  );
+  check(nested.out.includes(source.runId), "list from a subdirectory does not find the configuration");
   const imported = must(
     sh(
       [
         BUN,
         cli,
         "import",
-        join(source?.location ?? ""),
+        source.location,
         "--config",
         config,
         "--store",
@@ -680,11 +677,7 @@ step("commit the consumer and clone it fresh", () => {
   const tracked = must(git(CONSUMER, "ls-files", "vendor/assay"), "git ls-files")
     .out.trim()
     .split("\n").length;
-  check(
-    !must(git(CONSUMER, "status", "--porcelain"), "git status").out.trim(),
-    "the tree is dirty after the commit",
-  );
-  state.commit = must(git(CONSUMER, "rev-parse", "HEAD"), "git rev-parse").out.trim();
+  check(!porcelain(CONSUMER).trim(), "the tree is dirty after the commit");
   must(sh(["git", "clone", "-q", `file://${CONSUMER}`, FRESH], WORK), "git clone");
   return `${tracked} vendor/assay files tracked; cloned to a fresh checkout`;
 });
@@ -693,19 +686,15 @@ step("fresh clone: frozen install with a second empty cache, no lockfile change"
   cacheInUse = CACHE_TWO;
   check(readdirSync(CACHE_TWO).length === 0, "the second cache is not empty");
   const committed = readFileSync(join(FRESH, "bun.lock"));
-  const emptyBefore = readdirSync(CACHE_TWO).length === 0;
   const started = performance.now();
   must(sh([BUN, "install", "--frozen-lockfile"], FRESH), "bun install --frozen-lockfile in the clone");
   const seconds = (performance.now() - started) / 1000;
-  check(emptyBefore && readdirSync(CACHE_TWO).length > 0, "the second cache was not filled by the install");
+  check(readdirSync(CACHE_TWO).length > 0, "the second cache was not filled by the install");
   check(
     Buffer.compare(committed, readFileSync(join(FRESH, "bun.lock"))) === 0,
     "bun.lock changed in the fresh clone",
   );
-  check(
-    !must(git(FRESH, "status", "--porcelain"), "git status").out.trim(),
-    "the fresh clone is dirty after install",
-  );
+  check(!porcelain(FRESH).trim(), "the fresh clone is dirty after install");
   measurements.push(`fresh clone, bun install --frozen-lockfile (empty cache): ${seconds.toFixed(1)}s`);
   const detail = resolutionStep(FRESH, CACHE_TWO);
   return `${seconds.toFixed(1)}s; ${detail}`;
@@ -738,19 +727,13 @@ step("a local edit is caught by the verifier and by a repeat snapshot, which wri
       verify.code === 1 && /changed|differ|digest/i.test(verify.out + verify.err),
       `the verifier did not fail on an edited file (exit ${verify.code})`,
     );
-    const before = must(git(CONSUMER, "status", "--porcelain"), "git status").out;
-    const update = sh(
-      [BUN, join(args.source, "tools/vendor/main.ts"), "--source", args.source, "--target", CONSUMER],
-      WORK,
-    );
+    const before = porcelain(CONSUMER);
+    const update = snapshotCommand();
     check(
       update.code === 1 && /edited locally/.test(update.err + update.out),
       `the update did not abort on a local edit (exit ${update.code}):\n${update.out}${update.err}`,
     );
-    check(
-      must(git(CONSUMER, "status", "--porcelain"), "git status").out === before,
-      "the aborted update changed the tree",
-    );
+    check(porcelain(CONSUMER) === before, "the aborted update changed the tree");
     check(
       !existsSync(join(CONSUMER, "vendor/.assay-staging")),
       "the aborted update left a staging directory",
@@ -759,23 +742,14 @@ step("a local edit is caught by the verifier and by a repeat snapshot, which wri
     writeFileSync(target, original);
   }
   must(sh([BUN, "vendor/assay/tools/vendor/verify.ts"], CONSUMER), "verify after restoring");
-  check(
-    !must(git(CONSUMER, "status", "--porcelain"), "git status").out.trim(),
-    "the tree is not clean after restoring",
-  );
+  check(!porcelain(CONSUMER).trim(), "the tree is not clean after restoring");
   return "verify exits 1 on an edited vendored file; the snapshot command aborts, naming it, and changes nothing; restored, both pass";
 });
 
 step("a repeat snapshot from the same source changes nothing in the committed tree", () => {
-  const repeat = must(
-    sh([BUN, join(args.source, "tools/vendor/main.ts"), "--source", args.source, "--target", CONSUMER], WORK),
-    "repeat snapshot",
-  );
+  const repeat = must(snapshotCommand(), "repeat snapshot");
   check(repeat.out.includes("unchanged"), `not a no-op:\n${repeat.out}`);
-  check(
-    !must(git(CONSUMER, "status", "--porcelain"), "git status").out.trim(),
-    "git status is not clean after a repeat snapshot",
-  );
+  check(!porcelain(CONSUMER).trim(), "git status is not clean after a repeat snapshot");
   return tail(repeat.out, 2).replaceAll("\n", " | ");
 });
 

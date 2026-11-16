@@ -124,8 +124,7 @@ export function snapshot(options: SnapshotOptions): SnapshotResult {
   }
 
   const previous = loadPrevious(live, shown);
-  const previousReadme = previous?.generated[README_PATH]?.parameters.bun;
-  const bun = options.bunVersion ?? previousReadme;
+  const bun = options.bunVersion ?? previous?.generated[README_PATH]?.parameters.bun;
   if (bun === undefined || !/^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$/.test(bun)) {
     throw new SnapshotError([
       "give the Bun version this consumer's verification ran on, as --bun-version <x.y.z> (the generated README states it)",

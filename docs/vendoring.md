@@ -2,7 +2,7 @@
 
 A project that uses Assay can carry its own copy of the packages it needs, committed in its repository under `vendor/assay/`. A fresh checkout then installs and runs the Assay CLI and the adapter conformance suite from files in that repository and the project's ordinary third-party dependencies: no registry, no adjacent Assay checkout, no `bun link`. Assay stays the upstream; the project decides when to take a newer snapshot, and an update is an ordinary reviewable change in the project's own history.
 
-This page describes the tooling that makes and checks the copy. It does not describe how a particular project wires the copy into its workspace, which is the project's own documentation.
+This page describes the tooling that makes and checks the copy, and what a project adds to install and use it: [wiring it in](#wiring-the-snapshot-into-a-project), [installing and running the CLI](#installing-and-running), [checking it in the project's own validation](#checking-a-snapshot-in-the-consumer), [updating, reviewing, recovering, and reverting](#taking-or-updating-a-snapshot). How a particular project documents its own choices (its adapter, its configuration, its CI) is that project's documentation. Linking an Assay checkout instead is an [optional development technique](#optional-linking-an-assay-checkout-while-developing).
 
 ## What a snapshot contains
 
@@ -86,6 +86,112 @@ The complete new snapshot is first built in `vendor/.assay-staging/new/`, inside
 
 Updating is therefore all or nothing at the level of a consumer's commit: review `git diff` in the consumer, run its checks, and commit the changed files together with the lockfile. Reverting that commit restores the previous snapshot.
 
+### The update procedure, step by step
+
+1. In the Assay checkout, commit whatever the snapshot should contain. Unrelated dirty paths do not matter.
+2. Preview: `bun tools/vendor/main.ts --target /path/to/consumer --dry-run`. It prints the commit it would record and the files it would add, change, and remove, and writes nothing. A local edit in the consumer aborts the preview exactly as it would the update, so a dry run that succeeds is a run that will.
+3. Run it without `--dry-run`. In the consumer, `git status` shows only files under `vendor/assay/`.
+4. Review the diff (below), run `bun install`, then the project's own validation (which includes the verifier). Expect the lockfile to change only when a vendored `package.json` did.
+5. Commit the changed vendor files and the lockfile together.
+
+### Reviewing a snapshot diff
+
+The diff in the consumer is the review. A snapshot of new Assay content changes `vendor/assay/UPSTREAM.json` (the commit and the digest of each changed file) and the changed files themselves, and nothing else; a snapshot of identical content at a new commit changes `UPSTREAM.json` alone.
+
+- `git diff --stat -- vendor/assay` shows how much moved; `git diff -- vendor/assay/UPSTREAM.json` shows the old and new commit and exactly which digests changed. The `--dry-run` listing and the `files` entries that changed in `UPSTREAM.json` name the same set of files.
+- Changed or added `package.json` files deserve a look first: a changed `exports`, `bin`, or dependency changes what the project can import and what installs.
+- A new file listed as added is in the snapshot because some exported file now imports it; a removed one is no longer imported.
+- In the Assay checkout, `git log --oneline <old commit>..<new commit> -- <path>` says why a file changed.
+- Nothing about the project's adapter, configuration, lockfile, or any file outside the owned list changes by itself; the lockfile moves only when `bun install` runs.
+
+### Recovery and revert
+
+- **An interrupted update** (the process was killed, the machine lost power): `vendor/.assay-staging/` remains, the next snapshot refuses to run, and `bun tools/vendor/main.ts --target <consumer> --recover` restores the previous snapshot or keeps the new one if the commit marker was reached. Then run the update again.
+- **A failed update** (for example the source was not clean or the staged tree did not check): the installed tree was not touched; read the message, fix the cause, run again.
+- **Local edits to vendored files**: the update aborts and lists them. Either move the change upstream into Assay and take a new snapshot, or run with `--discard-local-edits` to put the upstream bytes back (an edited file that upstream removed is deleted).
+- **Taking a snapshot back**: revert the project's commit that updated `vendor/assay/` and the lockfile. No Assay tooling is needed, and `bun install --frozen-lockfile` then installs the earlier snapshot. To go back without reverting history, take a snapshot from the earlier Assay commit.
+- **A tree that fails the verifier** (a file changed by a formatter or an editor): `git checkout -- vendor/assay` restores what the project committed.
+
+## Wiring the snapshot into a project
+
+The snapshot only puts files in `vendor/assay/`. These project files make them installable and usable. Every file below is what the install proof (see [below](#proving-the-procedure)) builds and runs, so the commands in this page work as written.
+
+**Root `package.json`.** Register the vendored packages as workspaces next to the project's own, depend on the CLI as `workspace:*`, and add the scripts:
+
+```json
+{
+  "private": true,
+  "type": "module",
+  "workspaces": ["vendor/assay/libs/*", "vendor/assay/apps/*", "libs/*"],
+  "scripts": {
+    "assay": "bun vendor/assay/apps/cli/src/bin.ts",
+    "vendor:verify": "bun vendor/assay/tools/vendor/verify.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test libs",
+    "validate": "bun run vendor:verify && bun run typecheck && bun run test"
+  },
+  "devDependencies": {
+    "@assay/cli": "workspace:*",
+    "@types/bun": "^1.4.4",
+    "typescript": "^7.0.2"
+  }
+}
+```
+
+- Every dependency on an Assay package, in the project's adapter package and anywhere else, is exactly `"@assay/<name>": "workspace:*"`. A version range such as `^0.1.0` could be satisfied from a registry, and the verifier flags it.
+- `typescript` and `@types/bun` are the project's own development dependencies. The vendored tree type-checks under TypeScript 7.0.2 and 5.9.3 (the versions tried); the vendored `tsconfig.json` needs `@types/bun` to be resolvable.
+- The vendored `tsconfig.json` is not applied by itself. Either check the snapshot on its own with `tsc --noEmit -p vendor/assay/tsconfig.json`, or extend it from the project's `tsconfig.json` and name what to check, vendor paths included, because an `include` of the project's own replaces the inherited one and a file it does not list is checked only where something imports it:
+
+  ```json
+  {
+    "extends": "./vendor/assay/tsconfig.json",
+    "include": ["libs/**/*.ts", "vendor/assay/apps/**/*.ts", "vendor/assay/libs/**/*.ts", "vendor/assay/tools/**/*.ts"],
+    "exclude": ["**/node_modules"]
+  }
+  ```
+
+  This runs Assay's strict settings (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, among others) over the vendored code and the project's own code together.
+- Bun links a workspace package's dependencies inside that package's own `node_modules`, so `node_modules/@assay/` at the root holds only the CLI. That is expected.
+
+**The adapter package** is the project's own code, outside `vendor/`: for example `libs/assay-adapter/package.json` naming `@assay/adapter-contract` and `@assay/records` in `dependencies` and `@assay/testing` in `devDependencies`, all `workspace:*`; its source; and its conformance test (see [adapters](adapters.md#the-conformance-suite)). Nothing in the snapshot refers to it.
+
+**The project configuration** is `assay.config.json` at the project root, naming the adapter module by a path relative to it (see [configuration](configuration.md)). The CLI loads that module in its own process, from the project, wherever the CLI itself is run from.
+
+**Version control.** Commit `vendor/assay/` whole, `UPSTREAM.json` and the generated README included, together with `bun.lock`. Do not ignore `vendor/`, and do not exclude the vendored `package.json` files from the commit.
+
+**Formatters, linters, and fix-on-commit hooks must skip `vendor/assay/`.** Files are byte-identical to upstream and their digests are recorded, so a rewritten file is reported by the verifier as changed. List the directory in the ignore file or exclusion of each tool the project runs (for example `.prettierignore`, Biome's `files.includes` negation, ESLint's `ignores`, and the file patterns of any lint-staged or pre-commit hook), and in any workspace-wide task runner that would give the vendored packages tasks of their own.
+
+## Installing and running
+
+From a fresh checkout, with Bun on the path and nothing else of Assay's:
+
+```sh
+bun install --frozen-lockfile       # installs from the committed bun.lock; fails if it would change
+bun run validate                    # verifier, type check, tests (the validation entry point above)
+```
+
+The first time a snapshot is taken into a project, run plain `bun install` to write the lockfile and commit it with the snapshot. The lockfile then names every `@assay/*` package as `@assay/<name>@workspace:vendor/assay/...` and nothing as a registry, URL, or path outside the repository. There is nothing to publish, no registry credential, no `bun link`, and no symbolic link to make by hand: Bun creates the links inside `node_modules`, and they point into `vendor/assay/`.
+
+The CLI, with the project's configuration found from the working directory (or the nearest parent) or named explicitly:
+
+```sh
+bun run assay --help                                   # the root script
+node_modules/.bin/assay --help                         # the bin Bun linked for @assay/cli (needs bun on PATH)
+bun vendor/assay/apps/cli/src/bin.ts --help            # the file itself
+
+bun run assay import /path/to/a/run --store /tmp/scratch/store.sqlite
+bun run assay list --store /tmp/scratch/store.sqlite
+bun run assay show <run key> --store /tmp/scratch/store.sqlite
+
+# from any other directory
+bun /path/to/project/vendor/assay/apps/cli/src/bin.ts list --config /path/to/project/assay.config.json
+ASSAY_CONFIG=/path/to/project/assay.config.json bun /path/to/project/vendor/assay/apps/cli/src/bin.ts list
+```
+
+`--store` is only for trying things out. Without it the store is in the private per-user data directory, outside every repository ([store](store.md#location)). Smoke checks should always pass a temporary `--store` and invented evidence.
+
+Adapter conformance runs as part of the project's ordinary tests (`bun test`), because the suite is `@assay/testing/conformance` in the vendored tree. The vendored packages ship no test files, so a project-wide `bun test` runs only the project's own.
+
 ## Checking a snapshot in the consumer
 
 The verifier ships in the snapshot and needs only Bun:
@@ -101,8 +207,24 @@ It exits 0 and prints a one-line summary, or exits 1 and lists each problem. It 
 - that the root `workspaces` register every vendored package, that no workspace package outside `vendor/assay/` is named `@assay/*`, and that no `overrides` or `resolutions` entry redirects one;
 - when installed, that `node_modules/@assay/*` at the root and in each workspace package is a symbolic link into `vendor/assay/`.
 
-It uses only Bun and Node standard modules. It is one of the files it checks, so a modified copy can still report success: digest verification of the verifier by itself is a known limitation, and its protection is that it is committed and reviewed with the rest of the snapshot. `UPSTREAM.json` carries no digest of itself either, so a doctored record is caught only in review. A consumer's formatters, linters, and fix-on-commit hooks must exclude `vendor/assay/`; the verifier reports a rewritten file as changed.
+Put it in the project's validation entry point (the `validate` script above, or the project's CI and pre-push check) before the type check and the tests, so that a missing, changed, or redirected Assay file fails the same command that everything else runs. It uses only Bun and Node standard modules. It is one of the files it checks, so a modified copy can still report success: digest verification of the verifier by itself is a known limitation, and its protection is that it is committed and reviewed with the rest of the snapshot. `UPSTREAM.json` carries no digest of itself either, so a doctored record is caught only in review. A consumer's formatters, linters, and fix-on-commit hooks must exclude `vendor/assay/`; the verifier reports a rewritten file as changed.
 
 ## Supported Bun
 
-Assay runs TypeScript directly on Bun and uses `bun:sqlite`; Node is not supported. The generated README states the Bun version the consumer's verification ran on, as passed with `--bun-version`; versions older than that have not been tried here. Assay itself is developed on Bun 1.3.
+Assay runs TypeScript directly on Bun and uses `bun:sqlite`; Node is not supported. The generated README states the Bun version the consumer's verification ran on, as passed with `--bun-version` (use the output of `bun --version` on the machine where you ran the project's validation); versions older than that have not been tried. Assay itself is developed on Bun 1.3, and the install proof below was run on Bun 1.3.14.
+
+## Proving the procedure
+
+`bun run vendor:prove-install` (from an Assay checkout) builds a disposable consumer repository in a temporary directory outside the Assay tree, takes a snapshot of the checkout's HEAD into it, and checks the whole procedure above with an empty package cache and no state of the real user's (its own `HOME`, `BUN_INSTALL`, cache, and data directories, and no global links):
+
+- `bun install` generates the lockfile, no `@assay/*` entry in it is a registry, URL, or outside path, and `bun install --frozen-lockfile` then leaves it byte-identical;
+- every `node_modules/@assay/*` entry, at the root and in each package, and every `@assay/*` the runtime resolves from the project, the CLI, and a vendored package, resolves to a real path inside `vendor/assay/` of the repository;
+- the conformance suite passes against a project-owned adapter; the type check covers the vendored files under Assay's settings (and fails on an injected error); the CLI imports, lists, and shows a synthetic run into a scratch store, loading the configured adapter from another working directory;
+- the verifier passes, and fails on an edited vendored file, which also makes the snapshot command abort and change nothing;
+- a clone of the committed repository installs frozen with a second empty cache and passes the same checks.
+
+It needs the network, only for `bun install` to fetch ordinary third-party development dependencies, so it is not part of `bun run check`. Pass `--work-root <dir>` to choose where the temporary directory goes, `--keep` to keep it after a pass, and `--source <checkout>` to snapshot another Assay checkout. It deletes its directory on success, and keeps it on failure.
+
+## Optional: linking an Assay checkout while developing
+
+Developing Assay and a project's adapter side by side does not need a snapshot. In an Assay checkout (after `bun install`), `bun link` in each package directory registers it in the developer's own Bun state, and `bun link @assay/<name>` in a project that does not vendor Assay makes that project use the checkout's files live. This is a convenience for the person developing both, not an installation route: the links live outside the repository, so a fresh checkout and CI do not have them, and it has not been tried together with a vendored `vendor/assay/` tree. A project that vendors Assay has no use for it. Never commit a project that works only through links; the installation described above is the one that must pass from the committed files.

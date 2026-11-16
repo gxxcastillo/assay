@@ -46,7 +46,13 @@ Upstream tests, documentation, memory, and tooling are not copied.
 
 It is only a file at \`vendor/assay/tsconfig.json\`: it affects type checking only if this repository's own
 TypeScript configuration extends it or includes these files. Its \`types: ["bun"]\` needs \`@types/bun\` to be
-resolvable from this repository, and its \`include\` globs are relative to \`vendor/assay/\`.
+resolvable from this repository, and its \`include\` globs are relative to \`vendor/assay/\`. Either of these works:
+
+- check the snapshot on its own: \`tsc --noEmit -p vendor/assay/tsconfig.json\`;
+- or extend it from this repository's \`tsconfig.json\` (\`"extends": "./vendor/assay/tsconfig.json"\`) and list
+  what to check in \`include\`, the snapshot's paths too (\`vendor/assay/apps/**/*.ts\`,
+  \`vendor/assay/libs/**/*.ts\`, \`vendor/assay/tools/**/*.ts\`). An \`include\` of your own replaces the
+  inherited one, and a file it does not list is checked only where something imports it.
 
 ## Installation
 
@@ -56,7 +62,8 @@ In the repository's root \`package.json\`:
 - depend on Assay packages only as \`"@assay/<name>": "workspace:*"\`, in the adapter's package and anywhere
   else (a version range such as \`^0.1.0\` could resolve to a registry);
 - add \`"@assay/cli": "workspace:*"\` to \`devDependencies\`, and a script such as
-  \`"assay": "bun vendor/assay/apps/cli/src/bin.ts"\`.
+  \`"assay": "bun vendor/assay/apps/cli/src/bin.ts"\`;
+- have \`typescript\` and \`@types/bun\` among the development dependencies.
 
 Then run \`bun install\`. The snapshot needs Bun, which runs its TypeScript directly and provides
 \`bun:sqlite\`; Node is not supported. Verified with Bun ${params.bun}; other versions have not been tried.
@@ -77,7 +84,9 @@ user's private data directory, outside every repository.
 bun vendor/assay/tools/vendor/verify.ts
 \`\`\`
 
-This needs no Assay checkout. It checks every recorded digest and reports missing, changed, and unexpected
+Make it part of this repository's validation entry point, for example a script
+\`"vendor:verify": "bun vendor/assay/tools/vendor/verify.ts"\` that the repository's CI or check command runs
+before its type check and tests. It needs no Assay checkout. It checks every recorded digest and reports missing, changed, and unexpected
 files, and checks that each \`@assay/*\` dependency in \`vendor/assay\` and in this repository's workspace
 packages is \`workspace:*\` and resolves inside \`vendor/assay\`. It exits non-zero on any problem. It cannot
 vouch for itself, since it is one of the files it checks; review changes to it like any other.

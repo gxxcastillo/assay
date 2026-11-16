@@ -13,6 +13,7 @@
     "format": "prettier --write .",
     "boundary": "bun tools/boundary/main.ts",
     "vendor": "bun tools/vendor/main.ts",
+    "vendor:prove-install": "bun tools/vendor/prove-install.ts",
     "test": "bun test apps libs tools",
     "check": "bun run typecheck && bun run lint && bun run format:check && bun run boundary && bun run test"
   },

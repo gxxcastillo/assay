@@ -12,15 +12,15 @@ Assay's own tests use invented fixtures only. Adapters live in the project they 
 
 ## Install and run
 
-Assay needs [Bun](https://bun.sh) (developed on 1.3). From a checkout:
+Assay needs [Bun](https://bun.sh) (developed on 1.3). From an Assay checkout:
 
 ```sh
 bun install
 bun run check          # type check, lint, format check, dependency-boundary check, tests
-bun /path/to/assay/apps/cli/src/bin.ts --help
+bun apps/cli/src/bin.ts --help
 ```
 
-`apps/cli/package.json` declares a `bin` named `assay`; until a packaging route for consuming repositories is chosen, run the file above directly (an alias such as `alias assay='bun /path/to/assay/apps/cli/src/bin.ts'` is enough). Run it from the project that has an `assay.config.json`, or pass `--config`.
+To use Assay from another repository, that repository carries its own committed copy of the packages in `vendor/assay/` and runs the CLI and the conformance suite from it: see [vendoring](vendoring.md) for taking the copy, installing it, running the CLI, checking it, and updating it. The commands below are the same either way; in a project with the root script `assay` they are `bun run assay <command>`. Run the CLI from the project that has an `assay.config.json`, or pass `--config`.
 
 ## A first session
 

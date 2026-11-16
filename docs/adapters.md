@@ -144,12 +144,21 @@ The four checks: `run` is declared consistently (the method and the declaration 
 
 ### Depending on the packages from another repository
 
-Declare ordinary semver dependencies in the consuming repository's `package.json`: `@assay/adapter-contract` and `@assay/records` in `dependencies`, `@assay/testing` in `devDependencies`, each as `^0.1.0`. Nothing is published, so resolve them locally with `bun link`:
+The consuming repository carries its own copy of the Assay packages in `vendor/assay/` (made and updated with the snapshot command; see [vendoring](vendoring.md)) and registers it as workspaces. The adapter's package declares its Assay dependencies as `workspace:*`: `@assay/adapter-contract` and `@assay/records` in `dependencies`, `@assay/testing` in `devDependencies`. Not a version range: nothing is published, and a range could be satisfied from a registry (the vendored verifier flags it).
 
-```sh
-# once, in this repository (after `bun install`)
-for lib in records store artifacts adapter-contract testing; do (cd libs/$lib && bun link); done
-
-# in the consuming repository
-bun link @assay/adapter-contract @assay/records @assay/testing
+```json
+{
+  "name": "my-project-assay-adapter",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@assay/adapter-contract": "workspace:*",
+    "@assay/records": "workspace:*"
+  },
+  "devDependencies": {
+    "@assay/testing": "workspace:*"
+  }
+}
 ```
+
+Then `bun install` links them from the repository's own files, and `bun test` runs the conformance suite as written above. [Vendoring](vendoring.md#wiring-the-snapshot-into-a-project) has the root `package.json`, the type-check configuration, and the validation script; `bun run vendor:prove-install` in an Assay checkout builds this setup from scratch (its synthetic adapter wraps the reference adapter, so it lists `@assay/testing` under `dependencies`) and runs the conformance suite, the type check, and the CLI against it. Linking an Assay checkout is an [optional development technique](vendoring.md#optional-linking-an-assay-checkout-while-developing), not part of installing.

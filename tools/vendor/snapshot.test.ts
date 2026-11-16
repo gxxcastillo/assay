@@ -114,6 +114,8 @@ describe("a first snapshot", () => {
     expect(r.owned).toEqual([...Object.keys(r.files), "README.md"].sort());
     expect(read(join(LIVE(), "README.md"))).toContain("Verified with Bun 1.3.14");
     expect(read(join(LIVE(), "README.md"))).toContain("grants no separate license");
+    expect(read(join(LIVE(), "README.md"))).toContain("tsc --noEmit -p vendor/assay/tsconfig.json");
+    expect(read(join(LIVE(), "README.md"))).toContain("vendor:verify");
   });
 
   test("UPSTREAM.json is deterministic: sorted, no timestamps, no machine paths", () => {
@@ -193,6 +195,50 @@ describe("running it again", () => {
     );
     expect(changedDigests).toEqual(["libs/alpha/src/helper.ts"]);
     expect({ ...afterRecord, source: 0, files: 0 }).toEqual({ ...beforeRecord, source: 0, files: 0 });
+  });
+
+  test("--dry-run of an upstream change shows the added, changed, and removed files and writes nothing", () => {
+    run();
+    write(source, {
+      "libs/alpha/src/helper.ts": 'import { more } from "./more";\nexport const helper = more;\n',
+      "libs/alpha/src/more.ts": "export const more = 5;\n",
+      "libs/beta/package.json": manifest2(),
+      "apps/tool/src/main.ts": 'import { beta } from "@assay/beta";\nexport const main = () => beta;\n',
+    });
+    rmSync(join(source, "libs/beta/src/extra.ts"));
+    const before = treeState(target);
+
+    const preview = run({ state: stubState(COMMIT_B), dryRun: true });
+    expect(preview.status).toBe("would-update");
+    expect(preview.added).toEqual(["libs/alpha/src/more.ts"]);
+    expect(preview.changed).toEqual([
+      "apps/tool/src/main.ts",
+      "libs/alpha/src/helper.ts",
+      "libs/beta/package.json",
+    ]);
+    expect(preview.removed).toEqual(["libs/beta/src/extra.ts"]);
+    expect(preview.provenanceChanged).toBe(true);
+    expect(treeState(target)).toEqual(before);
+    expect(existsSync(STAGING())).toBe(false);
+
+    // What the dry run listed is what the real run then does.
+    const real = run({ state: stubState(COMMIT_B) });
+    expect({ added: real.added, changed: real.changed, removed: real.removed }).toEqual({
+      added: preview.added,
+      changed: preview.changed,
+      removed: preview.removed,
+    });
+  });
+
+  test("--dry-run does not hide a local edit: it aborts like the real run and writes nothing", () => {
+    run();
+    write(LIVE(), { "libs/alpha/src/index.ts": "export const alpha = 'mine';\n" });
+    write(source, { "libs/alpha/src/helper.ts": "export const helper = 99;\n" });
+    const before = treeState(target);
+    expect(failure({ state: stubState(COMMIT_B), dryRun: true })).toContain(
+      "libs/alpha/src/index.ts was edited locally",
+    );
+    expect(treeState(target)).toEqual(before);
   });
 
   test("a new upstream file that is imported is added; the README keeps its parameter", () => {

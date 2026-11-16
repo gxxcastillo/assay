@@ -18,7 +18,7 @@ bun run check                          # type check, lint, format, dependency bo
 bun apps/cli/src/bin.ts --help
 ```
 
-The [user documentation](docs/README.md) covers the project configuration, the commands, where evidence is stored, access restriction, and how an adapter is written and checked.
+The [user documentation](docs/README.md) covers the project configuration, the commands, where evidence is stored, access restriction, and how an adapter is written and checked. A repository that uses Assay carries its own committed copy of the packages and installs them with its ordinary dependencies: see [vendoring](docs/vendoring.md).
 
 ## Layout
 

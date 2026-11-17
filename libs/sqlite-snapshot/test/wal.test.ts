@@ -129,6 +129,65 @@ describe("a WAL and a database that disagree", () => {
   });
 });
 
+describe("a committed size the files cannot back", () => {
+  /** The frames with the last frame's commit size replaced (the checksums are rewritten to match). */
+  function withCommittedSize(size: number) {
+    const { database, pageSize, groups } = original();
+    const frames = groups.flat();
+    const last = frames.at(-1) as WalFrame;
+    return {
+      database,
+      pageSize,
+      frames,
+      wal: buildWal({ pageSize, frames: [...frames.slice(0, -1), { ...last, commit: size }] }),
+    };
+  }
+
+  test("an enormous size in a commit frame is refused as a format error, without allocating an image for it", () => {
+    const { database, wal } = withCommittedSize(0xfffffff0);
+
+    expect(() => readCommittedImage(place(database, wal))).toThrow(SnapshotFormatError);
+    expect(() => readCommittedImage(place(database, wal))).toThrow(/4294967280 pages/);
+  });
+
+  test("a size one page beyond what the files hold is refused, not filled with a zero page", () => {
+    const { database, pageSize, frames } = withCommittedSize(0);
+    const size = (frames.at(-1) as WalFrame).commit;
+    const wal = buildWal({
+      pageSize,
+      frames: [...frames.slice(0, -1), { ...(frames.at(-1) as WalFrame), commit: size + 1 }],
+    });
+
+    expect(() => openSnapshot(place(database, wal))).toThrow(SnapshotFormatError);
+    expect(() => openSnapshot(place(database, wal))).toThrow(/committed at 3 pages/);
+  });
+
+  test("a database file cut to its header, with the first page nowhere in the log, is refused", () => {
+    const { database, pageSize, groups } = original();
+    const withoutFirstPage = groups.flat().filter((frame) => frame.page !== 1);
+
+    const path = place(database.subarray(0, 100), buildWal({ pageSize, frames: withoutFirstPage }));
+
+    expect(() => openSnapshot(path)).toThrow(SnapshotFormatError);
+    expect(() => openSnapshot(path)).toThrow(/pages/);
+  });
+
+  test("a database file cut to its header and no log at all has no complete first page", () => {
+    const { database } = original();
+
+    expect(() => openSnapshot(place(database.subarray(0, 100)))).toThrow(SnapshotFormatError);
+    expect(() => openSnapshot(place(database.subarray(0, 100)))).toThrow(/complete first page/);
+  });
+
+  test("a database cut short is still rebuilt when the log holds every page it lacks", () => {
+    const { database, pageSize, groups } = original();
+
+    const path = place(database.subarray(0, 100), buildWal({ pageSize, frames: groups.flat() }));
+
+    expect(ids(path)).toEqual([1, 2, 3]);
+  });
+});
+
 describe("the WAL header", () => {
   test("a header whose checksum does not verify is ignored, whatever else it states: the WAL is empty", () => {
     const { database, wal } = original();

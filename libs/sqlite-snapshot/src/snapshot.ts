@@ -27,6 +27,8 @@ const WAL_FRAME_HEADER_BYTES = 24;
 const WAL_MAGIC_LITTLE_ENDIAN_SUMS = 0x377f0682;
 const WAL_MAGIC_BIG_ENDIAN_SUMS = 0x377f0683;
 const WAL_FORMAT_VERSION = 3007000;
+/** SQLite never writes the page that holds this byte offset (its lock-byte page), so no file holds it. */
+const LOCK_BYTE_OFFSET = 1073741824;
 const READ_ATTEMPTS = 8;
 const RETRY_DELAY_MS = 25;
 
@@ -210,9 +212,38 @@ export function committedImage(database: Buffer, wal: Buffer): Buffer {
   return overlay(database, wal, pageSize, committedWal(wal, pageSize));
 }
 
+/**
+ * Refuses a committed size that the files cannot back, before an image of that size is allocated. Every page
+ * of the database is either in the database file or was written to the log, so a size that needs pages from
+ * neither (a damaged commit frame, or a database file cut short) cannot be rebuilt; the missing pages would
+ * otherwise read as zeros. This also bounds the image by the bytes actually read.
+ */
+function requireEveryPage(
+  pageCount: number,
+  filePages: number,
+  logged: ReadonlyMap<number, number>,
+  pageSize: number,
+): void {
+  if (pageCount === 0) {
+    throw new SnapshotFormatError("the database file does not hold a complete first page");
+  }
+  const lockBytePage = Math.floor(LOCK_BYTE_OFFSET / pageSize) + 1;
+  // One more than the logged pages, for the lock-byte page, which is in neither file.
+  const unaccounted = () =>
+    new SnapshotFormatError(
+      `the database is committed at ${pageCount} pages but its files hold only ${filePages} pages and ${logged.size} logged pages`,
+    );
+  if (pageCount - filePages > logged.size + 1) throw unaccounted();
+  for (let page = filePages + 1; page <= pageCount; page++) {
+    if (page !== lockBytePage && !logged.has(page)) throw unaccounted();
+  }
+}
+
 /** The database file overlaid with the committed WAL pages, as a stand-alone database image. */
 function overlay(database: Buffer, wal: Buffer, pageSize: number, log: CommittedWal): Buffer {
-  const pageCount = log.databasePages !== 0 ? log.databasePages : Math.floor(database.length / pageSize);
+  const filePages = Math.floor(database.length / pageSize);
+  const pageCount = log.databasePages !== 0 ? log.databasePages : filePages;
+  requireEveryPage(pageCount, filePages, log.pages, pageSize);
   const image = Buffer.alloc(pageCount * pageSize);
   database.copy(image, 0, 0, Math.min(database.length, image.length));
   for (const [page, offset] of log.pages) {
@@ -243,7 +274,15 @@ export function readCommittedImage(path: string): Buffer {
     const walAfter = readWal(`${path}-wal`);
     const databaseAfter = readBytes(path, "the database file");
     if (walBefore.equals(walAfter) && database.equals(databaseAfter)) {
-      return committedImage(database, walBefore);
+      try {
+        return committedImage(database, walBefore);
+      } catch (error) {
+        // Damaged bytes must never surface as a bare RangeError: every refusal is a SnapshotError.
+        if (error instanceof SnapshotError) throw error;
+        throw new SnapshotFormatError(
+          `the database could not be rebuilt from its files (${error instanceof Error ? error.name : "unknown error"})`,
+        );
+      }
     }
     sleep(RETRY_DELAY_MS * (attempt + 1));
   }

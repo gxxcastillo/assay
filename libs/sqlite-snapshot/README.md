@@ -31,11 +31,13 @@ A writer may commit, or a checkpoint may copy pages into the database file, whil
 
 Every refusal is a `SnapshotError`, so one `instanceof` classifies them:
 
-- `SnapshotFormatError`: not a SQLite database file, a damaged or unsupported WAL header, a WAL and a database that disagree about the page size, or a main file that is empty with nothing committed in the WAL.
+- `SnapshotFormatError`: not a SQLite database file, a damaged or unsupported WAL header, a WAL and a database that disagree about the page size, a main file that is empty or cut short with nothing committed in the WAL to make up for it, or a committed size the files cannot back (every page up to the committed size must be in the database file or the log, so a damaged size is refused before any image is allocated instead of being filled with zero pages). Damaged bytes that fail in any other way are reported as a `SnapshotFormatError` too, never as a bare `RangeError`.
 - `SnapshotBusyError`: the files kept changing for every attempt. Try again when the writer is idle.
 - `SnapshotReadError`: a source file could not be read. Only a plain error code is reported (`ENOENT`, `EACCES`), never a path or any other detail.
 
 Anything else thrown is a bug or an environment failure, not a refusal.
+
+Not covered: the files are checked for agreement by reading each twice, which is not an atomic snapshot across a checkpoint that rewrites identical bytes, and a WAL with a verified header but another page size and no frames is refused although SQLite would treat it as empty.
 
 ## Tests
 

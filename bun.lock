@@ -101,6 +101,19 @@
         "@assay/testing": "workspace:*",
       },
     },
+    "libs/record": {
+      "name": "@assay/record",
+      "version": "0.1.0",
+      "dependencies": {
+        "@assay/adapter-contract": "workspace:*",
+        "@assay/inspect": "workspace:*",
+        "@assay/records": "workspace:*",
+        "@assay/store": "workspace:*",
+      },
+      "devDependencies": {
+        "@assay/testing": "workspace:*",
+      },
+    },
     "libs/records": {
       "name": "@assay/records",
       "version": "0.1.0",
@@ -125,6 +138,7 @@
         "@assay/adapter-contract": "workspace:*",
         "@assay/compare": "workspace:*",
         "@assay/git": "workspace:*",
+        "@assay/record": "workspace:*",
         "@assay/records": "workspace:*",
         "@assay/run": "workspace:*",
         "@assay/sqlite-snapshot": "workspace:*",
@@ -169,6 +183,8 @@
     "@assay/git": ["@assay/git@workspace:libs/git"],
 
     "@assay/inspect": ["@assay/inspect@workspace:libs/inspect"],
+
+    "@assay/record": ["@assay/record@workspace:libs/record"],
 
     "@assay/records": ["@assay/records@workspace:libs/records"],
 

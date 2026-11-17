@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import * as contract from "@assay/adapter-contract";
 import * as git from "@assay/git";
+import * as record from "@assay/record";
 import * as records from "@assay/records";
 import * as run from "@assay/run";
 import * as sqliteSnapshot from "@assay/sqlite-snapshot";
@@ -10,6 +11,7 @@ import * as testing from "@assay/testing";
 import * as conformance from "@assay/testing/conformance";
 import * as workspace from "@assay/testing/workspace";
 import * as sdk from "../src/index";
+import * as sdkRecord from "../src/record";
 import * as sdkSqlite from "../src/sqlite";
 import * as sdkTesting from "../src/testing";
 
@@ -82,6 +84,17 @@ describe("@assay/sdk", () => {
     expect(Object.keys(sdkSqlite).filter((name) => names.has(name))).toEqual([]);
   });
 
+  test("the record entry point is exactly the record library's exports", () => {
+    expect(Object.keys(sdkRecord).sort()).toEqual(Object.keys(record).sort());
+    for (const [name, value] of Object.entries(record))
+      expect(({ ...sdkRecord } as Record<string, unknown>)[name]).toBe(value);
+  });
+
+  test("the record entry point shares no name with the main, sqlite or testing entry points", () => {
+    const others = new Set([...Object.keys(sdk), ...Object.keys(sdkSqlite), ...Object.keys(sdkTesting)]);
+    expect(Object.keys(sdkRecord).filter((name) => others.has(name))).toEqual([]);
+  });
+
   test("the main entry point never loads bun:sqlite, bun:test or a consumer's package; the others do, as stated", () => {
     // A consumer's tests may run outside Bun (Vitest), where `bun:*` cannot load, so the main entry point's
     // import chain is checked, not just its own file.
@@ -90,6 +103,9 @@ describe("@assay/sdk", () => {
 
     // The check can see through the workspace: the entry points that need `bun:*` do reach it.
     expect(externalImports(join(root, "src", "sqlite.ts"))).toContain("bun:sqlite");
+    const recording = externalImports(join(root, "src", "record.ts"));
+    expect(recording).toContain("bun:sqlite");
+    expect([...recording].filter((name) => /^(bun:test|@pho\/|@sobremesa\/)/.test(name))).toEqual([]);
     expect(externalImports(join(root, "src", "testing.ts"))).toContain("bun:test");
   });
 
@@ -139,7 +155,7 @@ describe("@assay/sdk", () => {
       dependencies: Record<string, string>;
     };
     const imported = new Set<string>();
-    for (const file of ["index.ts", "sqlite.ts", "testing.ts"]) {
+    for (const file of ["index.ts", "record.ts", "sqlite.ts", "testing.ts"]) {
       for (const match of readFileSync(join(root, "src", file), "utf8").matchAll(/from "(@assay\/[^"/]+)/g))
         imported.add(match[1] ?? "");
     }

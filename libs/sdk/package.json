@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./record": "./src/record.ts",
     "./sqlite": "./src/sqlite.ts",
     "./testing": "./src/testing.ts"
   },
@@ -12,6 +13,7 @@
     "@assay/adapter-contract": "workspace:*",
     "@assay/compare": "workspace:*",
     "@assay/git": "workspace:*",
+    "@assay/record": "workspace:*",
     "@assay/records": "workspace:*",
     "@assay/run": "workspace:*",
     "@assay/sqlite-snapshot": "workspace:*",

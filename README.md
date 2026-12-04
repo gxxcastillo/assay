@@ -23,5 +23,5 @@ The [user documentation](docs/README.md) covers the project configuration, the c
 ## Layout
 
 - `apps/cli`: the `assay` command (argument parsing, wiring, output; no domain logic).
-- `libs/`: records, store, artifacts, adapter contract, inspect (the read side), compare, assess (reassessment), run (delegated runs), record (a project's own command importing its evidence in-process), export (bundles), and testing (conformance suite, reference adapter, synthetic fixtures). Apps import libs; libs never import apps.
+- `libs/`: records, store, artifacts, adapter contract, inspect (the read side), compare, assess (reassessment), run (delegated runs), record (a project's own command importing its evidence in-process), results (the format a research script writes, its strict reader and mapping into records), export (bundles), and testing (conformance suite, reference adapter, synthetic fixtures). Apps import libs; libs never import apps.
 - `spec/`: the draft specification.

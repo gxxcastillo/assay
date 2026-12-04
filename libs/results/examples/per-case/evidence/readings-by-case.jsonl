@@ -1,0 +1,6 @@
+{"arm":"model-a/shared","case":"q1/w1+w2","readings":["shared/w1+w2"]}
+{"arm":"model-a/shared","case":"q2/w1","readings":["shared/w1"]}
+{"arm":"model-a/shared","case":"q3/w2+w3","readings":["shared/w2+w3"]}
+{"arm":"model-a/independent","case":"q1/w1+w2","readings":["own/q1/w1+w2"]}
+{"arm":"model-a/independent","case":"q2/w1","readings":["own/q2/w1"]}
+{"arm":"model-a/independent","case":"q3/w2+w3","readings":["own/q3/w2+w3"]}

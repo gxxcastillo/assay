@@ -95,9 +95,14 @@ function isRealTimestamp(match: RegExpExecArray): boolean {
 }
 
 const timestamp = refine(pattern(TIMESTAMP, "an ISO 8601 timestamp with a time zone"), (value, report) => {
-  const match = TIMESTAMP.exec(value);
-  if (match === null || !isRealTimestamp(match)) report("", "is not a real date and time");
+  if (!isTimestamp(value)) report("", "is not a real date and time");
 });
+
+/** Whether a string is a timestamp a record accepts: ISO 8601, with a time zone, naming a real date and time. */
+export function isTimestamp(value: string): boolean {
+  const match = TIMESTAMP.exec(value);
+  return match !== null && isRealTimestamp(match);
+}
 
 const knownOf = <T>(value: Schema<T>): Schema<Known<T>> =>
   variants("state", {

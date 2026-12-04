@@ -1,0 +1,293 @@
+{
+  "formatVersion": "research-results/1",
+  "executionId": "reading-study-20260301T090000Z",
+  "protocol": {
+    "name": "reading-study",
+    "revision": "1"
+  },
+  "assembled": "after_execution",
+  "question": {
+    "state": "known",
+    "value": "Does one shared reading answer as many questions exactly as a reading per question?"
+  },
+  "startedAt": {
+    "state": "known",
+    "value": "2026-03-01T09:00:00Z"
+  },
+  "completion": {
+    "state": "known",
+    "value": "completed"
+  },
+  "sourceState": {
+    "commit": {
+      "state": "missing",
+      "reason": "not captured when the run was made"
+    },
+    "dirty": {
+      "state": "missing",
+      "reason": "not captured when the run was made"
+    },
+    "changedPaths": {
+      "state": "missing",
+      "reason": "not captured when the run was made"
+    }
+  },
+  "dataset": {
+    "state": "known",
+    "value": {
+      "id": "invented-notes",
+      "digest": "sha256:7c94e99d181b6bae5db8bbc30bd3a441f86aa18378e3da9c5983ecb43d03fce8"
+    }
+  },
+  "configuration": {
+    "state": "known",
+    "value": {
+      "temperature": 0,
+      "questions": 3
+    }
+  },
+  "arms": [
+    {
+      "armId": "model-a/shared",
+      "label": "one reading shared across questions",
+      "configuration": {
+        "state": "known",
+        "value": {
+          "model": "model-a",
+          "reading": "shared"
+        }
+      }
+    },
+    {
+      "armId": "model-a/independent",
+      "label": "a reading for each question",
+      "configuration": {
+        "state": "known",
+        "value": {
+          "model": "model-a",
+          "reading": "independent"
+        }
+      }
+    }
+  ],
+  "assessments": [
+    {
+      "armId": "model-a/shared",
+      "scoring": "strict",
+      "evaluator": {
+        "id": "reading-study-strict",
+        "revision": "1",
+        "kind": "deterministic"
+      },
+      "implementation": {
+        "state": "known",
+        "value": "sha256:91d84d8903a7d9657d578bf209f3327aad25390b61a3fed644d6be6e9f997c81"
+      },
+      "expectationVersion": {
+        "state": "known",
+        "value": "questions-v1"
+      },
+      "settings": {
+        "context": {
+          "questionSet": "invented-notes-v1",
+          "requirement": "supplied"
+        },
+        "protocol": {
+          "generic_rescore": "refused"
+        }
+      },
+      "expectedCases": 3,
+      "metrics": [
+        {
+          "name": "casesExact",
+          "value": {
+            "state": "computed",
+            "value": 2
+          },
+          "denominator": 3
+        },
+        {
+          "name": "casesCited",
+          "value": {
+            "state": "computed",
+            "value": 3
+          },
+          "denominator": 3
+        }
+      ]
+    },
+    {
+      "armId": "model-a/shared",
+      "scoring": "lenient",
+      "evaluator": {
+        "id": "reading-study-lenient",
+        "revision": "1",
+        "kind": "deterministic"
+      },
+      "implementation": {
+        "state": "known",
+        "value": "sha256:91d84d8903a7d9657d578bf209f3327aad25390b61a3fed644d6be6e9f997c81"
+      },
+      "expectationVersion": {
+        "state": "known",
+        "value": "questions-v1"
+      },
+      "settings": {
+        "context": {
+          "questionSet": "invented-notes-v1",
+          "requirement": "supplied"
+        },
+        "protocol": {
+          "generic_rescore": "refused"
+        }
+      },
+      "expectedCases": 3,
+      "metrics": [
+        {
+          "name": "casesExact",
+          "value": {
+            "state": "computed",
+            "value": 3
+          },
+          "denominator": 3
+        },
+        {
+          "name": "casesCited",
+          "value": {
+            "state": "computed",
+            "value": 3
+          },
+          "denominator": 3
+        }
+      ]
+    },
+    {
+      "armId": "model-a/independent",
+      "scoring": "strict",
+      "evaluator": {
+        "id": "reading-study-strict",
+        "revision": "1",
+        "kind": "deterministic"
+      },
+      "implementation": {
+        "state": "known",
+        "value": "sha256:91d84d8903a7d9657d578bf209f3327aad25390b61a3fed644d6be6e9f997c81"
+      },
+      "expectationVersion": {
+        "state": "known",
+        "value": "questions-v1"
+      },
+      "settings": {
+        "context": {
+          "questionSet": "invented-notes-v1",
+          "requirement": "supplied"
+        },
+        "protocol": {
+          "generic_rescore": "refused"
+        }
+      },
+      "expectedCases": 3,
+      "metrics": [
+        {
+          "name": "casesExact",
+          "value": {
+            "state": "computed",
+            "value": 1
+          },
+          "denominator": 3
+        },
+        {
+          "name": "casesCited",
+          "value": {
+            "state": "computed",
+            "value": 0
+          },
+          "denominator": 3
+        }
+      ]
+    },
+    {
+      "armId": "model-a/independent",
+      "scoring": "lenient",
+      "evaluator": {
+        "id": "reading-study-lenient",
+        "revision": "1",
+        "kind": "deterministic"
+      },
+      "implementation": {
+        "state": "known",
+        "value": "sha256:91d84d8903a7d9657d578bf209f3327aad25390b61a3fed644d6be6e9f997c81"
+      },
+      "expectationVersion": {
+        "state": "known",
+        "value": "questions-v1"
+      },
+      "settings": {
+        "context": {
+          "questionSet": "invented-notes-v1",
+          "requirement": "supplied"
+        },
+        "protocol": {
+          "generic_rescore": "refused"
+        }
+      },
+      "expectedCases": 3,
+      "metrics": [
+        {
+          "name": "casesExact",
+          "value": {
+            "state": "computed",
+            "value": 1
+          },
+          "denominator": 3
+        },
+        {
+          "name": "casesCited",
+          "value": {
+            "state": "computed",
+            "value": 0
+          },
+          "denominator": 3
+        }
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "role": "answers",
+      "path": "evidence/answers.jsonl",
+      "digest": "sha256:d448c17a1e977534b68adbbab1a86b5f80ab747b94c094b33e2c2f3398d020ff",
+      "size": 541
+    },
+    {
+      "role": "readings",
+      "path": "evidence/readings-by-case.jsonl",
+      "digest": "sha256:998096bd9f93605a0fa256d5e64f6d50dac876806c1b8929a3ade7f98826ef6f",
+      "size": 429
+    },
+    {
+      "role": "scorer_script",
+      "path": "evidence/score.py.txt",
+      "digest": "sha256:91d84d8903a7d9657d578bf209f3327aad25390b61a3fed644d6be6e9f997c81",
+      "size": 150
+    },
+    {
+      "role": "producer_script",
+      "path": "evidence/export.py.txt",
+      "digest": "sha256:30d18d6a19065b32311aac9ebe5d069ddb40a4f11638af3e6d9858014d05fdef",
+      "size": 90
+    }
+  ],
+  "cases": {
+    "path": "cases.jsonl",
+    "digest": "sha256:68c4d3eb81f9efd0a88c1cbec74fad056465670937b9d6e9314ae1464c889d1b",
+    "size": 4003
+  },
+  "warnings": [
+    {
+      "code": "shared_histories",
+      "message": "Questions share note histories, so the cases are not independent samples."
+    }
+  ],
+  "notes": ["The code revision was worked out afterwards and is not recorded as source state."]
+}

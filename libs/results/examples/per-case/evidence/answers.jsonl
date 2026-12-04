@@ -1,0 +1,6 @@
+{"arm":"model-a/shared","case":"q1/w1+w2","expected":"Tuesday","answered":"Tuesday"}
+{"arm":"model-a/shared","case":"q2/w1","expected":"not stated","answered":"\"no day is given\" (not stated)"}
+{"arm":"model-a/shared","case":"q3/w2+w3","expected":"Friday","answered":"Friday"}
+{"arm":"model-a/independent","case":"q1/w1+w2","expected":"Tuesday","answered":"Tuesday"}
+{"arm":"model-a/independent","case":"q2/w1","expected":"not stated","answered":"Monday"}
+{"arm":"model-a/independent","case":"q3/w2+w3","expected":"Friday","answered":null}

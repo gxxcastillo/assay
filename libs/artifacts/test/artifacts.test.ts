@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   chmodSync,
   closeSync,
+  constants,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -26,7 +27,16 @@ import {
 import type { ArtifactSpec } from "../src/index";
 
 const directories: string[] = [];
+const pipes: string[] = [];
 afterEach(() => {
+  // A reader left blocked on a pipe by a failing test is released while the pipe still exists.
+  for (const pipe of pipes.splice(0)) {
+    try {
+      closeSync(openSync(pipe, constants.O_WRONLY | constants.O_NONBLOCK));
+    } catch {
+      // no reader is waiting
+    }
+  }
   for (const directory of directories.splice(0)) {
     try {
       chmodSync(join(directory, "locked"), 0o700);
@@ -166,6 +176,25 @@ describe("verification on use", () => {
     mkdirSync(file);
     expect((await verifyArtifact(record, { root })).availability).toBe("unverifiable");
   });
+
+  // Opening a pipe that nothing writes to would block, so the timeout is the assertion that it does not.
+  test.skipIf(process.platform === "win32")(
+    "refuses a pipe in place of the file without waiting for a writer",
+    async () => {
+      const { root, file, record } = await recorded();
+      rmSync(file);
+      expect(Bun.spawnSync(["mkfifo", file]).exitCode).toBe(0);
+      pipes.push(file);
+
+      expect(await verifyArtifact(record, { root })).toMatchObject({
+        availability: "unverifiable",
+        reason: "the locator is not a regular file",
+      });
+      await expect(readArtifact(record, { root })).rejects.toBeInstanceOf(ArtifactReadError);
+      await expect(referenceFile(spec(root, "response.json"))).rejects.toThrow(/not a regular file/);
+    },
+    5000,
+  );
 
   test("refuses to look outside the root, even for a record that says to", async () => {
     const { root, record } = await recorded();

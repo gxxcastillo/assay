@@ -5,6 +5,7 @@ import * as contract from "@assay/adapter-contract";
 import * as git from "@assay/git";
 import * as record from "@assay/record";
 import * as records from "@assay/records";
+import * as results from "@assay/results";
 import * as run from "@assay/run";
 import * as sqliteSnapshot from "@assay/sqlite-snapshot";
 import * as testing from "@assay/testing";
@@ -12,6 +13,7 @@ import * as conformance from "@assay/testing/conformance";
 import * as workspace from "@assay/testing/workspace";
 import * as sdk from "../src/index";
 import * as sdkRecord from "../src/record";
+import * as sdkResults from "../src/results";
 import * as sdkSqlite from "../src/sqlite";
 import * as sdkTesting from "../src/testing";
 
@@ -95,6 +97,17 @@ describe("@assay/sdk", () => {
     expect(Object.keys(sdkRecord).filter((name) => others.has(name))).toEqual([]);
   });
 
+  test("the results entry point is exactly the results library's exports", () => {
+    expect(Object.keys(sdkResults).sort()).toEqual(Object.keys(results).sort());
+    for (const [name, value] of Object.entries(results))
+      expect(({ ...sdkResults } as Record<string, unknown>)[name]).toBe(value);
+  });
+
+  test("the results entry point shares no name with the other entry points", () => {
+    const others = new Set([sdk, sdkRecord, sdkSqlite, sdkTesting].flatMap((entry) => Object.keys(entry)));
+    expect(Object.keys(sdkResults).filter((name) => others.has(name))).toEqual([]);
+  });
+
   test("the main entry point never loads bun:sqlite, bun:test or a consumer's package; the others do, as stated", () => {
     // A consumer's tests may run outside Bun (Vitest), where `bun:*` cannot load, so the main entry point's
     // import chain is checked, not just its own file.
@@ -107,6 +120,10 @@ describe("@assay/sdk", () => {
     expect(recording).toContain("bun:sqlite");
     expect([...recording].filter((name) => /^(bun:test|@pho\/|@sobremesa\/)/.test(name))).toEqual([]);
     expect(externalImports(join(root, "src", "testing.ts"))).toContain("bun:test");
+    // An adapter that reads results loads outside Bun too.
+    expect(
+      [...externalImports(join(root, "src", "results.ts"))].filter((name) => !name.startsWith("node:")),
+    ).toEqual([]);
   });
 
   test("the testing entry point is exactly the testing, conformance, workspace and run exports", () => {
@@ -155,7 +172,7 @@ describe("@assay/sdk", () => {
       dependencies: Record<string, string>;
     };
     const imported = new Set<string>();
-    for (const file of ["index.ts", "record.ts", "sqlite.ts", "testing.ts"]) {
+    for (const file of ["index.ts", "record.ts", "results.ts", "sqlite.ts", "testing.ts"]) {
       for (const match of readFileSync(join(root, "src", file), "utf8").matchAll(/from "(@assay\/[^"/]+)/g))
         imported.add(match[1] ?? "");
     }

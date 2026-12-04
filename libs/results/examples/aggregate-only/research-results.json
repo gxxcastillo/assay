@@ -1,0 +1,291 @@
+{
+  "formatVersion": "research-results/1",
+  "executionId": "tasting-20260315T140000Z",
+  "protocol": {
+    "name": "tasting-predictors",
+    "revision": "1"
+  },
+  "assembled": "at_execution",
+  "question": {
+    "state": "known",
+    "value": "Does any predictor rank biscuits the panel keeps above the ones it drops?"
+  },
+  "startedAt": {
+    "state": "known",
+    "value": "2026-03-15T14:00:00Z"
+  },
+  "completion": {
+    "state": "known",
+    "value": "completed"
+  },
+  "sourceState": {
+    "commit": {
+      "state": "known",
+      "value": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "dirty": {
+      "state": "known",
+      "value": false
+    },
+    "changedPaths": {
+      "state": "known",
+      "value": []
+    }
+  },
+  "dataset": {
+    "state": "known",
+    "value": {
+      "id": "invented-panel",
+      "digest": "sha256:10071cc05d50f2abdeff79c41df3ec32f91d9bb8c1befd8c2a061eb91b1c019a"
+    }
+  },
+  "configuration": {
+    "state": "known",
+    "value": {
+      "folds": "leave-one-batch-out",
+      "shuffleSeeds": [1, 2, 3]
+    }
+  },
+  "arms": [
+    {
+      "armId": "always-keep",
+      "configuration": {
+        "state": "known",
+        "value": {
+          "predictor": "constant"
+        }
+      }
+    },
+    {
+      "armId": "nearest-neighbour",
+      "configuration": {
+        "state": "known",
+        "value": {
+          "predictor": "knn",
+          "k": [3, 5, 9]
+        }
+      }
+    },
+    {
+      "armId": "logistic",
+      "configuration": {
+        "state": "known",
+        "value": {
+          "predictor": "logistic",
+          "penalty": [0.1, 1, 10]
+        }
+      }
+    }
+  ],
+  "assessments": [
+    {
+      "armId": "always-keep",
+      "scoring": "locked-eval",
+      "evaluator": {
+        "id": "tasting-locked-eval",
+        "revision": "1",
+        "kind": "deterministic"
+      },
+      "implementation": {
+        "state": "known",
+        "value": "sha256:012be98e7663e294294fe2cf8f983082aae5bc6d9b792c745bb2384be95059b1"
+      },
+      "expectationVersion": {
+        "state": "known",
+        "value": "panel-labels-v2"
+      },
+      "settings": {
+        "context": {
+          "population": "invented-panel-v2",
+          "items": 120,
+          "labels": "keep-or-drop"
+        },
+        "protocol": {
+          "generic_rescore": "refused",
+          "folds": "leave-one-batch-out",
+          "batches": 8,
+          "selection": "inner folds only",
+          "shuffleSeeds": [1, 2, 3]
+        }
+      },
+      "metrics": [
+        {
+          "name": "correct",
+          "value": {
+            "state": "computed",
+            "value": 45
+          },
+          "denominator": 120
+        },
+        {
+          "name": "rankingAuc",
+          "value": {
+            "state": "uncomputable",
+            "reason": "every item received the same score"
+          },
+          "denominator": 120
+        },
+        {
+          "name": "keptInTopK",
+          "value": {
+            "state": "computed",
+            "value": 17
+          },
+          "denominator": 45
+        },
+        {
+          "name": "shuffledLabelAccuracy",
+          "value": {
+            "state": "computed",
+            "value": 0.375
+          },
+          "denominator": 120
+        }
+      ]
+    },
+    {
+      "armId": "nearest-neighbour",
+      "scoring": "locked-eval",
+      "evaluator": {
+        "id": "tasting-locked-eval",
+        "revision": "1",
+        "kind": "deterministic"
+      },
+      "implementation": {
+        "state": "known",
+        "value": "sha256:012be98e7663e294294fe2cf8f983082aae5bc6d9b792c745bb2384be95059b1"
+      },
+      "expectationVersion": {
+        "state": "known",
+        "value": "panel-labels-v2"
+      },
+      "settings": {
+        "context": {
+          "population": "invented-panel-v2",
+          "items": 120,
+          "labels": "keep-or-drop"
+        },
+        "protocol": {
+          "generic_rescore": "refused",
+          "folds": "leave-one-batch-out",
+          "batches": 8,
+          "selection": "inner folds only",
+          "shuffleSeeds": [1, 2, 3]
+        }
+      },
+      "metrics": [
+        {
+          "name": "correct",
+          "value": {
+            "state": "computed",
+            "value": 78
+          },
+          "denominator": 120
+        },
+        {
+          "name": "rankingAuc",
+          "value": {
+            "state": "computed",
+            "value": 0.66
+          },
+          "denominator": 120
+        },
+        {
+          "name": "keptInTopK",
+          "value": {
+            "state": "computed",
+            "value": 27
+          },
+          "denominator": 45
+        },
+        {
+          "name": "shuffledLabelAccuracy",
+          "value": {
+            "state": "computed",
+            "value": 0.51
+          },
+          "denominator": 120
+        }
+      ]
+    },
+    {
+      "armId": "logistic",
+      "scoring": "locked-eval",
+      "evaluator": {
+        "id": "tasting-locked-eval",
+        "revision": "1",
+        "kind": "deterministic"
+      },
+      "implementation": {
+        "state": "known",
+        "value": "sha256:012be98e7663e294294fe2cf8f983082aae5bc6d9b792c745bb2384be95059b1"
+      },
+      "expectationVersion": {
+        "state": "known",
+        "value": "panel-labels-v2"
+      },
+      "settings": {
+        "context": {
+          "population": "invented-panel-v2",
+          "items": 120,
+          "labels": "keep-or-drop"
+        },
+        "protocol": {
+          "generic_rescore": "refused",
+          "folds": "leave-one-batch-out",
+          "batches": 8,
+          "selection": "inner folds only",
+          "shuffleSeeds": [1, 2, 3]
+        }
+      },
+      "metrics": [
+        {
+          "name": "correct",
+          "value": {
+            "state": "computed",
+            "value": 81
+          },
+          "denominator": 120
+        },
+        {
+          "name": "rankingAuc",
+          "value": {
+            "state": "computed",
+            "value": 0.71
+          },
+          "denominator": 120
+        },
+        {
+          "name": "keptInTopK",
+          "value": {
+            "state": "computed",
+            "value": 29
+          },
+          "denominator": 45
+        },
+        {
+          "name": "shuffledLabelAccuracy",
+          "value": {
+            "state": "computed",
+            "value": 0.5
+          },
+          "denominator": 120
+        }
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "role": "report",
+      "path": "evidence/report.txt",
+      "digest": "sha256:1ee470b1f4674b6ca57823209d8b21d183e4060912b26f769d32b4a4a0788b4e",
+      "size": 52
+    },
+    {
+      "role": "evaluation_script",
+      "path": "evidence/evaluate.py.txt",
+      "digest": "sha256:012be98e7663e294294fe2cf8f983082aae5bc6d9b792c745bb2384be95059b1",
+      "size": 73
+    }
+  ]
+}

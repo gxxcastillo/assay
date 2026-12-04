@@ -1,6 +1,6 @@
 // Public surface of @assay/records. Other modules in this package are internal.
 
-export { canonicalJson, digestJson } from "./canonical";
+export { DIGEST_PATTERN, canonicalJson, digestJson } from "./canonical";
 export type { Digest } from "./canonical";
 export type { Issue, IssueCode, Json } from "./check";
 export { isIndependentRepetition, observationOrigin, recordReferences, summarizeMembership } from "./derive";
@@ -20,6 +20,7 @@ export {
   RECORD_KINDS,
   SCHEMA_VERSIONS,
   SUPPORTED_SCHEMA_VERSIONS,
+  isTimestamp,
   known,
   missing,
   operationUsageProblems,

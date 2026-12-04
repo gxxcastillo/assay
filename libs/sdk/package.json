@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./record": "./src/record.ts",
+    "./results": "./src/results.ts",
     "./sqlite": "./src/sqlite.ts",
     "./testing": "./src/testing.ts"
   },
@@ -15,6 +16,7 @@
     "@assay/git": "workspace:*",
     "@assay/record": "workspace:*",
     "@assay/records": "workspace:*",
+    "@assay/results": "workspace:*",
     "@assay/run": "workspace:*",
     "@assay/sqlite-snapshot": "workspace:*",
     "@assay/testing": "workspace:*"

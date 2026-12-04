@@ -1,0 +1,2 @@
+# Invented scorer. strict: the answer equals the expected text.
+# lenient: where nothing is stated, an answer saying so with a quotation also passes.

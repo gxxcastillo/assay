@@ -142,7 +142,8 @@ async function fingerprint(
 ): Promise<{ contentDigest: Digest; size: number; bytes?: Uint8Array }> {
   try {
     // The path has no links left in it, so refusing one at the last component only fires if it was swapped in since.
-    const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    // Without O_NONBLOCK, opening a pipe that nothing writes to waits for a writer before it can be refused.
+    const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       if (!(await handle.stat()).isFile())
         throw new Unreadable("unverifiable", "the locator is not a regular file");

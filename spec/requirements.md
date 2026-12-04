@@ -18,6 +18,14 @@ The initial shape under consideration is a small library and CLI. It uses its ow
 
 A user can list runs and inspect the question, configuration, source state, dataset identity, assessments, failures, and artifacts behind a result. Imported historical evidence remains useful even when some provenance is missing; the missing information is visible.
 
+### Record decision-bearing measurements
+
+Record evaluations and research measurements used to support, reject, or gate a product decision in Assay, including inconclusive results. Research scripts are in scope even when they do not change product code. Lifecycle tracking and the written interpretation remain in the consuming project's tracker and research write-up; they link to the recorded run and assessments.
+
+Use an existing recording integration where available. A plan for a new research protocol identifies its recording path before execution. If no compatible source mapping exists, preserve the native results and scripts, and explicitly state the recording gap in the write-up rather than silently skipping it or claiming recording succeeded. This rule applies forward; it does not require retrofitting historical runs.
+
+Record the question, effective configuration and protocol, dataset and expectation identities, metrics and denominators, and available execution-time source provenance. Private detailed outputs and scripts may remain outside the store as referenced artifacts with digests; references do not guarantee retention. Missing historical provenance stays unknown. Changed populations or expectations remain visible and are not presented as like-for-like aggregate comparisons.
+
 ### Run through an existing integration
 
 A user can invoke a project-owned runner through Assay and find its resulting evidence in the same history as imported runs. Existing runners remain usable directly. Standardizing the entry point does not initially require standardizing execution internals.

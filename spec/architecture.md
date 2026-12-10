@@ -4,18 +4,21 @@
 
 Assay presents a library and CLI over a small evidence model. Existing project integrations produce run evidence and assessments. A local record store preserves and retrieves those records and references artifacts. Comparison operates on recorded evidence and invokes project-specific comparison rules where needed.
 
-Conceptually:
+```mermaid
+flowchart TD
+    accTitle: How Assay records and reads eval evidence
+    accDescr: Import reads existing evidence through the adapter. Run first delegates execution, then imports the files it produced. The report commands read the same local store.
 
-```text
-Developer or coding agent
-          |
-     Assay CLI / library
-          |
-     Evidence and comparison operations ---- local record store
-          |
-     Project integration
-          |
-     Existing runner / scorer / review tools
+    run["assay run"] -->|delegates through adapter| tools
+    importCmd["assay import"] --> translate
+
+    subgraph project["Project-owned adapter and eval tools"]
+        tools["Runner and scoring tools"] --> files["Saved outputs and judgments"]
+        files --> translate["Adapter translates saved evidence"]
+    end
+
+    translate --> store[("Assay's local SQLite store")]
+    store --> reports["assay list · assay show · assay compare"]
 ```
 
 The integration can also publish results after a runner was invoked directly. Assay owns its evidence schema and its store (decided 2026-11-12, see [decisions](decisions.md)); the evidence concepts stay small.

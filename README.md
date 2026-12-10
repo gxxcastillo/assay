@@ -2,7 +2,7 @@
 
 Record and compare evaluation results across projects.
 
-Assay stores evaluation evidence locally. Project adapters translate existing results, and can also run evaluations or rescore saved outputs. Each project owns its evaluators and acceptance criteria.
+Assay keeps a local history of eval runs and their assessments. In a connected project, `assay import` records saved results that the project's adapter understands. An adapter can also expose the project's runner to `assay run` and its scorer to `assay rescore`. Each project owns its tests, scoring rules, and acceptance criteria.
 
 Assay is early software. Use it from a checkout.
 
@@ -15,7 +15,7 @@ bun install
 bun apps/cli/src/bin.ts --help
 ```
 
-Follow the [first session](docs/README.md#a-first-session) to import and inspect evidence. See the [adapter guide](docs/adapters.md) to connect a project and the [specification](spec/README.md) for requirements and design decisions.
+Follow the [first session](docs/README.md#a-first-session) to import a bundled eval, compare two variants, and inspect a changed case. See the [adapter guide](docs/adapters.md) to connect a project and the [specification](spec/README.md) for requirements and design decisions.
 
 ## Layout
 

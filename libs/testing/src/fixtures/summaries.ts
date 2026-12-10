@@ -109,7 +109,7 @@ export function summaryComparisonRow(options: ComparisonRowOptions): SummaryRow 
     completion: known("completed"),
     configuration: known({
       candidate: { prompt_version: context.prompt_version, provider_id: context.provider_id },
-      pho_run: { run_id: options.sourceRunId ?? `run-${options.sequence}`, status: "completed" },
+      native_run: { run_id: options.sourceRunId ?? `run-${options.sequence}`, status: "completed" },
     }),
     arms: [],
     sourceState: { commit: missing(why), dirty: missing(why), changedPaths: missing(why) },
@@ -198,7 +198,7 @@ const PROTOCOL = {
 /**
  * A locked evaluation: one run with two arms (`candidate` and `set-v1`), no dataset, a protocol that
  * refuses a generic rescore stated in each assessment's `settings.protocol` and as a run warning, and
- * aggregate metrics only. The protocol and the warning are shaped as Pho's adapter writes them
+ * aggregate metrics only. The protocol and the warning have this shape
  * (`settings.protocol.{kind, generic_rescore, refusal_reason}`; the warning `locked_evaluation_protocol`
  * with `details.generic_rescore`), so a rescore of it is refused with the stated reason.
  */

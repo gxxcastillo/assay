@@ -177,18 +177,18 @@ describe("opening an existing store", () => {
 describe("default location", () => {
   test("is a per-project directory under the user's data home, outside the repository and .agents", () => {
     const home = workspace.directory();
-    const path = resolveStorePath({ project: "sobremesa", env: { HOME: home } });
-    expect(path).toBe(join(home, ".local", "share", "assay", "projects", "sobremesa", "store.sqlite"));
+    const path = resolveStorePath({ project: "alpha", env: { HOME: home } });
+    expect(path).toBe(join(home, ".local", "share", "assay", "projects", "alpha", "store.sqlite"));
     expect(path.startsWith(`${REPOSITORY_ROOT}/`)).toBe(false);
     expect(path.split("/")).not.toContain(".agents");
 
     const xdg = workspace.directory();
-    expect(resolveStorePath({ project: "pho", env: { HOME: home, XDG_DATA_HOME: xdg } })).toBe(
-      join(xdg, "assay", "projects", "pho", "store.sqlite"),
+    expect(resolveStorePath({ project: "beta", env: { HOME: home, XDG_DATA_HOME: xdg } })).toBe(
+      join(xdg, "assay", "projects", "beta", "store.sqlite"),
     );
     // A relative XDG_DATA_HOME is not a usable base, so HOME applies.
-    expect(resolveStorePath({ project: "pho", env: { HOME: home, XDG_DATA_HOME: "relative/dir" } })).toBe(
-      join(home, ".local", "share", "assay", "projects", "pho", "store.sqlite"),
+    expect(resolveStorePath({ project: "beta", env: { HOME: home, XDG_DATA_HOME: "relative/dir" } })).toBe(
+      join(home, ".local", "share", "assay", "projects", "beta", "store.sqlite"),
     );
   });
 
@@ -243,16 +243,14 @@ describe("default location", () => {
 
   test("is where openStore puts a store when no path is given", () => {
     const home = workspace.directory();
-    const store = openStore({ project: "sobremesa", env: { HOME: home } });
+    const store = openStore({ project: "alpha", env: { HOME: home } });
     try {
       store.importRecords(
         unit()
           .records.filter((r) => r.kind === "source")
-          .map((r) => ({ ...r, project: "sobremesa" })),
+          .map((r) => ({ ...r, project: "alpha" })),
       );
-      expect(store.path).toBe(
-        join(home, ".local", "share", "assay", "projects", "sobremesa", "store.sqlite"),
-      );
+      expect(store.path).toBe(join(home, ".local", "share", "assay", "projects", "alpha", "store.sqlite"));
       expect(mode(dirname(store.path))).toBe(0o700);
       expect(mode(store.path)).toBe(0o600);
       expect(store.counts().source.identities).toBe(1);

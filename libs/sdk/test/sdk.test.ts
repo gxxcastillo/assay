@@ -108,17 +108,17 @@ describe("@assay/sdk", () => {
     expect(Object.keys(sdkResults).filter((name) => others.has(name))).toEqual([]);
   });
 
-  test("the main entry point never loads bun:sqlite, bun:test or a consumer's package; the others do, as stated", () => {
+  test("the main entry point never loads bun:sqlite, bun:test or any other package; the others do, as stated", () => {
     // A consumer's tests may run outside Bun (Vitest), where `bun:*` cannot load, so the main entry point's
     // import chain is checked, not just its own file.
     const main = externalImports(join(root, "src", "index.ts"));
-    expect([...main].filter((name) => /^(bun:|@pho\/|@sobremesa\/)/.test(name))).toEqual([]);
+    expect([...main].filter((name) => !name.startsWith("node:"))).toEqual([]);
 
     // The check can see through the workspace: the entry points that need `bun:*` do reach it.
     expect(externalImports(join(root, "src", "sqlite.ts"))).toContain("bun:sqlite");
     const recording = externalImports(join(root, "src", "record.ts"));
     expect(recording).toContain("bun:sqlite");
-    expect([...recording].filter((name) => /^(bun:test|@pho\/|@sobremesa\/)/.test(name))).toEqual([]);
+    expect([...recording].filter((name) => !name.startsWith("node:") && name !== "bun:sqlite")).toEqual([]);
     expect(externalImports(join(root, "src", "testing.ts"))).toContain("bun:test");
     // An adapter that reads results loads outside Bun too.
     expect(

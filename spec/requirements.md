@@ -8,9 +8,9 @@ Assay's intended benefit is a consistent workflow for preserving and using that 
 
 ## Users and scope
 
-The primary users are the developer conducting experiments and coding agents acting on the developer's instructions. Sobremesa and Pho provide the initial concrete requirements. Ossa is a potential consumer, not a reason to invent additional machinery.
+The primary users are the developer conducting experiments and coding agents acting on the developer's instructions. An agent project and a vision project provide the initial concrete requirements. A prospective consumer is not a reason to invent additional machinery.
 
-The initial shape under consideration is a small library and CLI. It uses its own local store, with no third-party backend (decided 2026-11-12). A service or dashboard is not assumed.
+Assay is a small library and CLI. It uses its own local store, with no third-party backend (decided 2026-11-12). A service or dashboard is not assumed.
 
 ## Supported workflows
 
@@ -56,23 +56,23 @@ Execution origin is part of the evidence: whether outputs came from live calls, 
 
 The record distinguishes what is captured, referenced, unavailable, changed, or unknown. A commit hash with a dirty flag does not recover uncommitted code. A dataset hash identifies content but does not preserve it. An external reference does not guarantee the referenced bytes will remain available or unchanged.
 
-Artifacts may include text, structured outputs, traces, images, embeddings, and reports. Recording an experiment should not require copying a photo library or uploading private family records. Retention, export, and data-location behavior should be understandable before an integration is used.
+Artifacts may include text, structured outputs, traces, images, embeddings, and reports. Recording an experiment should not require copying a photo library or uploading private records. Retention, export, and data-location behavior should be understandable before an integration is used.
 
 Minimum data-handling constraints, which hold whichever storage option is chosen:
 
-- Assay does not send evidence, including prompts, outputs, embeddings, paths, and metadata derived from private photo or family data, to a hosted service or AI judge unless the user has explicitly enabled that destination for that project. The default is to keep evidence where the project keeps it.
+- Assay does not send evidence, including prompts, outputs, embeddings, paths, and metadata derived from private data, to a hosted service or AI judge unless the user has explicitly enabled that destination for that project. The default is to keep evidence where the project keeps it.
 - Private media is referenced rather than copied by default; copying it is an explicit choice.
 - Any copy Assay makes can be inspected and deleted by the user, and deleting it does not silently alter the meaning of remaining records: affected evidence is shown as deleted.
 - A project's access restrictions apply to inspecting and exporting its evidence, not only to assessing it.
 
 ## Success criteria
 
-The design is meaningful if existing Sobremesa and Pho results can demonstrate the following without replacing their evaluators:
+The design is meaningful if existing results from the agent project and the vision project can demonstrate the following without replacing their evaluators:
 
-- Recover a baseline and candidate with enough context to understand their differences (Sobremesa and Pho).
-- Inspect case-level changes and identify incomplete or incompatible comparisons (Sobremesa and Pho).
-- Preserve previous assessments while adding a permitted revised assessment of saved outputs. The demonstration is a Sobremesa corrected-scorer reassessment of saved extractions. For Pho, the criterion is met either by a reassessment of retained evidence that its protocol permits, or by Assay correctly refusing a reassessment that the protocol or the retained evidence does not permit. Pho's current calibration and locked-evaluation reports retain threshold metrics and diagnostics rather than the underlying predictions, so Pho is not required to retain predictions for this project (decided 2026-11-12). Pho's demonstration is indexing, comparing, and correctly refusing; a permitted Pho reassessment is shown only if the evidence it already retains supports one.
-- Link results to available source artifacts and explain missing evidence (Sobremesa and Pho).
+- Recover a baseline and candidate with enough context to understand their differences (both projects).
+- Inspect case-level changes and identify incomplete or incompatible comparisons (both projects).
+- Preserve previous assessments while adding a permitted revised assessment of saved outputs. The demonstration is a corrected-scorer reassessment of the agent project's saved extractions. For the vision project, the criterion is met either by a reassessment of retained evidence that its protocol permits, or by Assay correctly refusing a reassessment that the protocol or the retained evidence does not permit. Its current calibration and locked-evaluation reports retain threshold metrics and diagnostics rather than the underlying predictions, so it is not required to retain predictions for Assay (decided 2026-11-12). Its demonstration is indexing, comparing, and correctly refusing; a permitted reassessment is shown only if the evidence it already retains supports one.
+- Link results to available source artifacts and explain missing evidence (both projects).
 - Use a consistent human and agent interface without duplicating project execution logic.
 
 These are behavioral criteria, not an implementation plan or a commitment to migrate every historical run.

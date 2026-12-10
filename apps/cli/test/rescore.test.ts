@@ -536,8 +536,8 @@ describe("a project's own protocol", () => {
 });
 
 describe("a locked evaluation, whatever the adapter offers", () => {
-  // Shaped as Pho's adapter writes it: settings.protocol on each assessment, the same in the run's
-  // configuration, and the run warning locked_evaluation_protocol. Pho's adapter is import-only.
+  // Shaped as an import-only adapter writes it: settings.protocol on each assessment, the same in the run's
+  // configuration, and the run warning locked_evaluation_protocol.
   const REASON =
     "held-out truth was opened once with one frozen rule; a generic rescore would be a further look at it";
   const NOT_OFFERED = {

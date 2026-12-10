@@ -1,4 +1,5 @@
 .agents/
+.t3/
 
 node_modules/
 dist/

@@ -5,7 +5,7 @@ A project is described by one JSON file in its own repository, usually `assay.co
 ```json
 {
   "version": 1,
-  "project": "sobremesa",
+  "project": "my-agent",
   "adapter": {
     "module": "./tools/assay-adapter.ts",
     "export": "createAdapter",

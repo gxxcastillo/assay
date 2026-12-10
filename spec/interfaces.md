@@ -145,9 +145,9 @@ The package `@assay/cli` (a `bin` named `assay`) parses arguments, wires the lib
 ## Candidate CLI experience
 
 ```sh
-assay list --project sobremesa --suite historian
+assay list --project my-agent --suite answers
 assay show <run-or-assessment-or-observation-id>
-assay run historian --mode mock
+assay run answers --mode mock
 assay compare --baseline <assessment-id> --candidate <assessment-id>
 assay rescore <assessment-id> --label <text> --evaluator <id[@revision]>
 ```
@@ -156,28 +156,28 @@ assay rescore <assessment-id> --label <text> --evaluator <id[@revision]>
 
 Convenient suite names resolve within an explicit project or current project configuration. Human-readable output and structured output for agents are desirable. Filtering and the flags of commands that do not exist yet remain unresolved; what exists is recorded in [the CLI as built](#the-cli-as-built). No command implicitly authorizes paid calls or bypasses existing runner controls.
 
-## Sobremesa: corrected extraction scoring
+## Example: corrected extraction scoring
 
-An existing Scribe runner evaluates baseline and candidate configurations. Its integration records their actual outputs, case identities, effective configuration, available call evidence and costs, and original scoring assessments.
+In the agent project, an existing extraction runner evaluates baseline and candidate configurations. Its integration records their actual outputs, case identities, effective configuration, available call evidence and costs, and original scoring assessments.
 
-Sobremesa's newer evaluation framework groups several arms in one experiment, with trials keyed by scenario, arm, and repetition and evaluations attached to individual trials; it also records whether each call was live, mock, or replay, and persists calls incrementally. Its integration maps one experiment to Assay evidence so that each arm resolves to its own configuration and population, with the source identities preserved, and so that baseline and candidate can be selected as separate comparison sides. Its older Scribe runner writes results only when a run completes and can run uncapped by default; surfacing partial evidence or enforcing spend authorization for that path requires adapter work, which delegation alone does not supply.
+A newer evaluation framework in the same project groups several arms in one experiment, with trials keyed by scenario, arm, and repetition and evaluations attached to individual trials; it also records whether each call was live, mock, or replay, and persists calls incrementally. Its integration maps one experiment to Assay evidence so that each arm resolves to its own configuration and population, with the source identities preserved, and so that baseline and candidate can be selected as separate comparison sides. The project's older extraction runner writes results only when a run completes and can run uncapped by default; surfacing partial evidence or enforcing spend authorization for that path requires adapter work, which delegation alone does not supply.
 
 If a matcher bug is corrected, the project scorer can assess the saved extractions against the selected expectations. Assay records another assessment with the corrected scorer identity and provenance. Both baseline and candidate are assessed under the same corrected rules before claiming a model improvement. The original scores remain available for explaining the correction.
 
-Historian answer rubrics can additionally receive human or AI assessments. Family-scoped source material remains under the project's data-access rules. Existing call controls need not be replaced.
+Answer-quality rubrics can additionally receive human or AI assessments. Access-scoped source material remains under the project's data-access rules. Existing call controls need not be replaced.
 
-## Pho: face evaluation and threshold analysis
+## Example: face evaluation and threshold analysis
 
-A face runner records candidate identity, fixture and split identities, protocol context, and the predictions or other artifacts it actually retains. Assay can index the report and compare its project-defined safety and coverage metrics without owning model inference or face labels.
+In the vision project, a face runner records candidate identity, fixture and split identities, protocol context, and the predictions or other artifacts it actually retains. Assay can index the report and compare its project-defined safety and coverage metrics without owning model inference or face labels.
 
-On an exploratory or calibration dataset, a threshold change can be assessed from saved evidence only if that evidence contains everything required. Pho's current calibration report persists threshold metrics and diagnostics, not the underlying predictions, and its locked evaluation reuses an existing frozen report; so today Assay can index and compare these reports and refuse unsupported reassessment, while a permitted reassessment would first need the runner to retain additional evidence. A threshold that changes candidate generation, state transitions, or collection-level grouping may require another execution rather than rescoring final predictions.
+On an exploratory or calibration dataset, a threshold change can be assessed from saved evidence only if that evidence contains everything required. The current calibration report persists threshold metrics and diagnostics, not the underlying predictions, and its locked evaluation reuses an existing frozen report; so today Assay can index and compare these reports and refuse unsupported reassessment, while a permitted reassessment would first need the runner to retain additional evidence. A threshold that changes candidate generation, state transitions, or collection-level grouping may require another execution rather than rescoring final predictions.
 
-Pho's existing locked-evaluation protocol freezes candidate selection and constrains use of held-out truth. A generic Assay `rescore` does not reopen that protocol. A permitted scorer correction requires the project's explicit protocol treatment and remains distinguishable from fresh held-out evidence.
+Its existing locked-evaluation protocol freezes candidate selection and constrains use of held-out truth. A generic Assay `rescore` does not reopen that protocol. A permitted scorer correction requires the project's explicit protocol treatment and remains distinguishable from fresh held-out evidence.
 
 The domain UI continues to render faces, photo groups, and adjudication controls. Assay links to or exports appropriate artifacts rather than replacing that interface.
 
-## Ossa: prospective tool-reliability evaluation
+## Example: prospective tool-reliability evaluation
 
-A future Ossa integration could record a scenario's expected tool behavior, observed calls and outcomes, and project-owned correctness judgments. It could compare failures across configurations using the same evidence interface.
+A future integration for a tool-using agent could record a scenario's expected tool behavior, observed calls and outcomes, and project-owned correctness judgments. It could compare failures across configurations using the same evidence interface.
 
 This is an illustrative consumer, not a verified existing evaluation suite or a requirement for conversation orchestration, sandboxing, or new model execution support.

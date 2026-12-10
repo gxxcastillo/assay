@@ -52,7 +52,7 @@ The store is local and custom (decided 2026-11-12): SQLite through `bun:sqlite`,
 
 No service or garbage-collection policy has been selected.
 
-Private photo and family data make data location and retention material design concerns. Local-first is the default behavior. Fully offline operation is not required (decided 2026-11-12); the store has no network code, and a hosted destination would need explicit per-project opt-in under the data-handling constraints in [requirements](requirements.md#evidence-expectations). Hashing private content is not anonymization, and project-owned access restrictions continue to apply.
+Private data such as photos and personal records makes data location and retention material design concerns. Local-first is the default behavior. Fully offline operation is not required (decided 2026-11-12); the store has no network code, and a hosted destination would need explicit per-project opt-in under the data-handling constraints in [requirements](requirements.md#evidence-expectations). Hashing private content is not anonymization, and project-owned access restrictions continue to apply.
 
 ## AI and agent integration
 
@@ -64,4 +64,4 @@ An MCP server, built-in model clients, automatic failure clustering, and automat
 
 ## Third-party boundary
 
-Braintrust, MLflow, Langfuse, and Promptfoo were evaluated as candidates to supply tracking, storage, and comparison. None is adopted or wrapped, and Assay does not support interchangeable backends (decided 2026-11-12). A mature SDK or UI does not establish that a platform's data model fits saved-output reassessment or Pho's domain protocols, and each candidate left identity, content digests, origin, and policy-aware comparison to Assay. See [decisions](decisions.md) for the reasoning and the conditions for reopening it.
+Braintrust, MLflow, Langfuse, and Promptfoo were evaluated as candidates to supply tracking, storage, and comparison. None is adopted or wrapped, and Assay does not support interchangeable backends (decided 2026-11-12). A mature SDK or UI does not establish that a platform's data model fits saved-output reassessment or a project's domain protocols, and each candidate left identity, content digests, origin, and policy-aware comparison to Assay. See [decisions](decisions.md) for the reasoning and the conditions for reopening it.

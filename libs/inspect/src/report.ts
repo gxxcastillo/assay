@@ -2,6 +2,7 @@ import {
   additionOfSource,
   canonicalJson,
   evidenceContent,
+  executionSourceId,
   observationOrigin,
   runIdentityKey,
   summarizeMembership,
@@ -13,6 +14,7 @@ import type {
   RecordId,
   RunRecord,
   SourceRecord,
+  Warning,
 } from "@assay/records";
 import type { RunRef, Selection, Store, StoredEntry, Versioned } from "@assay/store";
 import { deletedCopies } from "./artifact";
@@ -89,6 +91,45 @@ function assessmentReport(store: Store, entry: Versioned<AssessmentRecord>): Ass
   };
 }
 
+const RESEARCH_NO_CALLS_MESSAGE = "Call counts and billed cost are unavailable for this research result.";
+
+/**
+ * A run version's warnings as reports show them, and whether it is a research result that says it
+ * holds no calls. A research result is recognized by its source id, in a namespace no other kind of
+ * source uses, so another source's warning with the same code changes nothing. The stored record
+ * stays as it is.
+ */
+function runNotices(
+  store: Store,
+  run: RunRecord,
+): { readonly warnings: readonly Warning[]; readonly declaresNoCalls: boolean } {
+  const asStored = { warnings: run.warnings, declaresNoCalls: false };
+  const source = run.source === undefined ? undefined : store.getVersion(run.source)?.record;
+  const research =
+    source?.kind === "source" &&
+    (source.sourceId === executionSourceId(run.key.runId) ||
+      additionOfSource(source.sourceId, run.key.runId) !== undefined);
+  if (!research || !run.warnings.some((w) => w.code === "no_calls_recorded")) return asStored;
+  return {
+    warnings: run.warnings.map((w) =>
+      w.code === "no_calls_recorded" ? { ...w, message: RESEARCH_NO_CALLS_MESSAGE } : w,
+    ),
+    declaresNoCalls: true,
+  };
+}
+
+/**
+ * Whether a run's calls are recorded, judged over all its trials so that every view of it agrees.
+ * Another source may have stored trials with calls under a research result's run identity.
+ */
+function areCallsRecorded(
+  key: RunRef["key"],
+  declaresNoCalls: boolean,
+  everyTrial: readonly Versioned<ObservationRecord>[],
+): boolean {
+  return key.scheme === "native" && (!declaresNoCalls || everyTrial.some((t) => t.record.calls.length > 0));
+}
+
 /**
  * Both (or all) stored versions of an identity, with the evidence fields in which they differ. `shown`
  * marks the versions a report shows, when that is not just the one `entry` holds.
@@ -100,7 +141,14 @@ function conflictOf(
 ): ConflictReport {
   const contents = entry.versions.map((version) => {
     const stored = store.getVersion(version.id);
-    return { version, content: stored === undefined ? {} : evidenceContent(stored.record) };
+    if (stored === undefined) return { version, content: {}, shownAs: {} };
+    const content = evidenceContent(stored.record);
+    // Versions are compared as stored; a run's warnings are then shown as every report shows them.
+    const shownAs =
+      stored.record.kind === "run"
+        ? { ...content, warnings: runNotices(store, stored.record).warnings }
+        : content;
+    return { version, content, shownAs };
   });
   const fields = new Set(contents.flatMap(({ content }) => Object.keys(content)));
   const differs = [...fields]
@@ -111,11 +159,11 @@ function conflictOf(
     identity: entry.identity,
     label: describeIdentity(entry.identity),
     differs,
-    versions: contents.map(({ version, content }) => ({
+    versions: contents.map(({ version, shownAs }) => ({
       id: version.id,
       storedAt: version.storedAt,
       selected: shown.has(version.id),
-      fields: Object.fromEntries(differs.map((field) => [field, (content[field] ?? null) as Json])),
+      fields: Object.fromEntries(differs.map((field) => [field, (shownAs[field] ?? null) as Json])),
     })),
   };
 }
@@ -259,6 +307,8 @@ export async function inspectRun(
     if (stored?.record.kind === "source") source = sourceReport(stored.record, run.source);
   }
 
+  const notices = runNotices(store, run);
+
   return {
     kind: "run",
     project,
@@ -275,12 +325,12 @@ export async function inspectRun(
     sourceState: run.sourceState,
     dataset: run.dataset,
     scenarioDigestCovers: run.scenarioDigestCovers,
-    warnings: run.warnings,
+    warnings: notices.warnings,
     origin: originOf(selected.map((o) => o.record)),
     arms,
     outcomes: countOutcomes(selected.map((o) => o.record)),
     calls: summarizeCalls(selected.flatMap((o) => o.record.calls)),
-    callsRecorded: run.key.scheme === "native",
+    callsRecorded: areCallsRecorded(run.key, notices.declaresNoCalls, everyTrial),
     lineage: countLineage(selected.map((o) => o.record)),
     trials: selected.map((o) => {
       const calls = summarizeCalls(o.record.calls);
@@ -363,7 +413,7 @@ export function inspectAssessment(store: Store, id: RecordId<"assessment">): Ass
   }
   const entry = stored as StoredEntry<AssessmentRecord>;
   const run = store.getRun({ suite: entry.record.suite, key: entry.record.run });
-  const runWarnings = run?.evidence?.record.warnings ?? [];
+  const runWarnings = run?.evidence === undefined ? [] : runNotices(store, run.evidence.record).warnings;
   return {
     kind: "assessment",
     project: store.project,
@@ -440,7 +490,7 @@ export async function inspectObservation(
     key: { scheme: observation.key.scheme, runId: observation.key.runId },
   };
   const run = runVersionWith(store, ref, entry);
-  const warnings = run?.record.warnings ?? [];
+  const warnings = run === undefined ? [] : runNotices(store, run.record).warnings;
   const artifacts = await trialOutputs(store, [entry], run?.locations ?? [], options.verify ?? true);
 
   // The exact versions shown: this trial version and the file versions it lists.
@@ -519,7 +569,8 @@ export function listProject(store: Store): ProjectListing {
         ? 0
         : conflictingEntries(store, summary.evidence, sources, trials, shared, assessments, evaluations)
             .length;
-    const warnings = run?.warnings ?? [];
+    const notices = run === undefined ? undefined : runNotices(store, run);
+    const warnings = notices?.warnings ?? [];
     warningsByRun.set(summary.identity, warnings);
     return {
       id: summary.evidence?.id ?? null,
@@ -536,7 +587,7 @@ export function listProject(store: Store): ProjectListing {
       }),
       outcomes: countOutcomes(records),
       calls: summarizeCalls(records.flatMap((o) => o.calls)),
-      callsRecorded: ref.key.scheme === "native",
+      callsRecorded: areCallsRecorded(ref.key, notices?.declaresNoCalls ?? false, trials),
       assessments: assessments.length,
       conflicts,
       warnings,

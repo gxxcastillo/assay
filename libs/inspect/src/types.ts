@@ -249,8 +249,11 @@ export interface RunReport {
   /** Over the selected trials. */
   readonly calls: CallTotals;
   /**
-   * Whether the source records calls at all. A legacy run does not, so its zero calls and zero cost
-   * are absent information, not a count; presenting them as numbers would say the run was free.
+   * Whether the source records calls at all. A legacy run does not, and neither do research results
+   * that warn `no_calls_recorded` unless a trial of the run holds calls from another source. When
+   * false, the zero calls and zero cost are absent information, not a count; presenting them as
+   * numbers would say the run was free. It is judged over the whole run and applies to every call
+   * total of the run, those of its arms and trials included, and to the origins derived from calls.
    */
   readonly callsRecorded: boolean;
   /** Over the selected trials: how many derive from another observation and how many are independent. */

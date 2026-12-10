@@ -297,13 +297,13 @@ function linkedFileLines(report: FileReport<LinkedArtifactEntry>, all: boolean):
       ];
 }
 
-function armLines(arm: ArmReport): string[] {
+function armLines(arm: ArmReport, callsRecorded: boolean): string[] {
   return [
     indent(
-      `${arm.armId}${arm.label === null ? "" : ` "${arm.label}"`}${arm.selected ? "" : " (not selected)"}; origin ${arm.origin}`,
+      `${arm.armId}${arm.label === null ? "" : ` "${arm.label}"`}${arm.selected ? "" : " (not selected)"}; origin ${callsRecorded ? arm.origin : "missing"}`,
     ),
     indent(outcomesText(arm.outcomes), 4),
-    indent(callsText(arm.calls, true), 4),
+    indent(callsText(arm.calls, callsRecorded), 4),
     indent(`configuration: ${know(arm.configuration, (c: Json) => inline(c, 300))}`, 4),
   ];
 }
@@ -361,7 +361,7 @@ export function formatRun(
     `ARMS (${report.arms.length})`,
     report.arms.length === 0
       ? indent("none: this run has no arms (a legacy shape names cases, not arms)")
-      : report.arms.flatMap(armLines),
+      : report.arms.flatMap((arm) => armLines(arm, report.callsRecorded)),
     "",
     `SELECTED  ${outcomesText(report.outcomes)}`,
     indent(callsText(report.calls, report.callsRecorded)),
@@ -379,7 +379,7 @@ export function formatRun(
           `TRIALS (${report.trials.length}): \`assay show <observation id>\` shows one trial's evidence`,
           ...report.trials.map((t) =>
             indent(
-              `${describeKey(t.key)}${t.conflict ? " [CONFLICT]" : ""}: ${t.outcome}; origin ${t.origin}; ${
+              `${describeKey(t.key)}${t.conflict ? " [CONFLICT]" : ""}: ${t.outcome}; origin ${report.callsRecorded ? t.origin : "missing"}; ${
                 report.callsRecorded
                   ? `${plural(t.calls, "call")}, ${
                       t.origin === "mock" || t.origin === "replay"
@@ -505,7 +505,7 @@ function runListingLines(run: RunListing): string[] {
     indent(
       run.arms.length === 0
         ? "arms: none"
-        : `arms: ${run.arms.map((a) => `${a.armId} (${plural(a.trials, "trial")}, ${a.origin})`).join(", ")}`,
+        : `arms: ${run.arms.map((a) => `${a.armId} (${plural(a.trials, "trial")}, ${run.callsRecorded ? a.origin : "origin missing"})`).join(", ")}`,
     ),
     indent(outcomesText(run.outcomes)),
     indent(callsText(run.calls, run.callsRecorded)),

@@ -70,7 +70,7 @@ Text lists files that need attention and counts every status. `--artifacts` list
 
 Assay checks files against their digests at read time. A matching file is `referenced` or `captured`; otherwise it can be `changed`, `missing`, or `unverifiable`. A recorded deletion appears as `deleted`, with its time and reason. The trial list also reports how many outputs each trial lost (`deletedOutputs` in JSON).
 
-Calls with unknown cost are counted separately from billed cost. Research results show zero calls and zero billed cost with a `no_calls_recorded` warning because the source contains no call evidence. Legacy runs display calls and cost as missing.
+Calls with unknown cost are counted separately from billed cost. Research results and legacy runs contain no call evidence, so `show` and `list` display their calls, cost, and call-derived origins as missing. Research results also carry a `no_calls_recorded` warning; if another source has stored trials with calls under the same suite and run id, the run's calls, cost, and origins are displayed. In `--json`, a run with missing calls has `callsRecorded: false`, while its call totals stay numbers and its `origin` fields keep a value. `callsRecorded` covers the whole run, arms and trials included: when it is `false`, neither the call totals nor the call-derived `origin` fields are meaningful.
 
 ## `assay compare --baseline <assessment> --candidate <assessment>`
 

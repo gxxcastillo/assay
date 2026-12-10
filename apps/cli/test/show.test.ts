@@ -4,16 +4,20 @@ import { describe, expect, test } from "bun:test";
 import type { AssessmentDetail, ProjectListing, RunReport } from "@assay/inspect";
 import {
   failedAndSkippedRun,
+  importFromAdapter,
   interruptedPaidCallRun,
   legacyRun,
   mockRun,
   multiArmLiveRun,
+  referenceAdapter,
   reviewedRun,
   syntheticCases,
   unknownCostRun,
   unsignedDirtyMockRun,
 } from "@assay/testing";
 import type { BuiltRun } from "@assay/testing";
+import type { AnyRecord } from "@assay/records";
+import { openStore } from "@assay/store";
 import { useCli, withoutPaths } from "./support/harness";
 import type { TestProject } from "./support/harness";
 
@@ -167,6 +171,8 @@ describe("provenance", () => {
     expect(text).toContain("this source records no calls, so they are unknown, not zero");
     expect(text).not.toContain("$0.0000");
     expect(text).not.toMatch(/undefined|null|NaN/);
+    const rows = (await project.cli(["show", built.runId, "--trials"])).stdout;
+    expect(rows).toContain("; origin missing; calls missing;");
 
     const listed = (await project.cli(["list"])).stdout;
     expect(listed).toContain("unknown -- missing (");
@@ -301,6 +307,52 @@ describe("call counts and cost", () => {
       }
     });
   }
+});
+
+describe("a warning that says no calls were recorded, from a source other than research results", () => {
+  const warning = { code: "no_calls_recorded", message: "An invented notice from another adapter." };
+
+  /** A native run carrying that warning, with its calls kept or removed. */
+  async function stored(project: TestProject, calls: "kept" | "none"): Promise<string> {
+    const built = multiArmLiveRun(project.runs);
+    const store = openStore({ project: "demo", path: project.storePath });
+    await importFromAdapter(store, referenceAdapter, {
+      location: built.location,
+      transform: (records) =>
+        records.flatMap((r): AnyRecord[] => {
+          if (r.kind === "run") return [{ ...r, warnings: [warning] }];
+          if (calls === "kept") return [r];
+          // Evaluations name exact trial versions, so they go with the calls.
+          if (r.kind === "evaluation" || r.kind === "assessment") return [];
+          return [r.kind === "observation" ? { ...r, calls: [] } : r];
+        }),
+    });
+    store.close();
+    return built.runId;
+  }
+
+  test.each([
+    ["kept", 30],
+    ["none", 0],
+  ] as const)("leaves the counts and its own message (calls %s)", async (calls, total) => {
+    const project = cli.create();
+    const runId = await stored(project, calls);
+
+    const report = await show(project, runId);
+    const listing = (await project.cli(["list", "--json"])).json<ProjectListing>();
+    for (const view of [report, listing.runs[0]]) {
+      expect(view?.callsRecorded).toBe(true);
+      expect(view?.calls.calls).toBe(total);
+      expect(view?.warnings).toEqual([warning]);
+    }
+    for (const args of [["list"], ["show", runId, "--trials"]]) {
+      const text = (await project.cli(args)).stdout;
+      expect(text).toContain(`calls ${total} (live ${total},`);
+      expect(text).toContain(`no_calls_recorded: ${warning.message}`);
+      expect(text).not.toContain("missing (this source records no calls");
+      expect(text).not.toContain("calls missing");
+    }
+  });
 });
 
 describe("artifacts are verified when shown", () => {

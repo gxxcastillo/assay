@@ -150,3 +150,30 @@ test("a run first stored from an addition names that source in words", async () 
     expect(text).not.toContain("research-results-addition");
   }
 });
+
+test("a run first stored from an addition has no recorded calls, before and after its own results", async () => {
+  const project = cli.create({ adapter: { module: ADAPTER, options: { example: "per-case" } } });
+  const { base, added } = deliveries(project);
+  const message = "Call counts and billed cost are unavailable for this research result.";
+
+  for (const source of [added, base]) {
+    await ok(project, "import", source);
+    const [listed] = (await json<ProjectListing>(project, "list")).runs;
+    const run = listed?.key.runId as string;
+    const report = await json<RunReport>(project, "show", run);
+    for (const view of [listed, report]) {
+      expect(view?.callsRecorded).toBe(false);
+      expect(view?.warnings.find((w) => w.code === "no_calls_recorded")?.message).toBe(message);
+    }
+    const arm = report.arms[0]?.armId as string;
+    for (const args of [["list"], ["show", run], ["show", run, "--arm", arm, "--trials"]]) {
+      const text = await ok(project, ...args);
+      expect(text).toContain("calls and cost: missing");
+      expect(text).toContain(message);
+      expect(text).not.toMatch(/\bcalls \d|billed \$|Zero calls/);
+    }
+  }
+  for (const source of [added, base]) {
+    expect(await ok(project, "import", source)).toContain("stored 0,");
+  }
+});

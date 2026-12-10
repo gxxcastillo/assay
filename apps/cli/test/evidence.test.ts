@@ -6,6 +6,7 @@ import type { AssessmentEvidenceReport, ObservationReport, ProjectListing, RunRe
 import { recordId } from "@assay/records";
 import type { AnyRecord } from "@assay/records";
 import { openStore } from "@assay/store";
+import { importFromAdapter, multiArmLiveRun, referenceAdapter } from "@assay/testing";
 import { NOW, useCli } from "./support/harness";
 import type { TestProject } from "./support/harness";
 
@@ -307,4 +308,119 @@ describe("what showing evidence may not do", () => {
     }
     await ok(project, "show");
   });
+});
+
+const NO_CALLS = "Call counts and billed cost are unavailable for this research result.";
+const MISSING = "calls and cost: missing";
+
+/** Nothing in a text view reads as a count of calls, a cost, or an origin found in calls. */
+function expectNoUsage(text: string): void {
+  expect(text).not.toMatch(/\bcalls \d|\d calls?\b|billed \$|\$0|not billed|Zero calls/);
+  expect(text).not.toMatch(/origin (none|live|mock|replay|mixed)|trials?, none\)/);
+}
+
+describe("a research result records no calls", () => {
+  test.each(["per-case", "aggregate-only"] as const)(
+    "%s: every view says calls and cost are unavailable, and the stored warning stays",
+    async (example) => {
+      const { project, source, run, assessments } = await setUp(example);
+      const message = (warnings: readonly { code: string; message: string }[]) =>
+        warnings.filter((w) => w.code === "no_calls_recorded").map((w) => w.message);
+
+      const listing = await json<ProjectListing>(project, "list");
+      expect(listing.runs[0]?.callsRecorded).toBe(false);
+      expect(listing.runs[0]?.calls).toMatchObject({ calls: 0, billedUsd: 0 });
+      expect(message(listing.runs[0]?.warnings ?? [])).toEqual([NO_CALLS]);
+      expect(listing.assessments.map((a) => message(a.warnings))).toEqual(assessments.map(() => [NO_CALLS]));
+      const list = await ok(project, "list");
+      expect(list).toContain(MISSING);
+      expect(list).toContain(`no_calls_recorded: ${NO_CALLS}`);
+      expectNoUsage(list);
+
+      const report = await json<RunReport>(project, "show", run);
+      expect(report.callsRecorded).toBe(false);
+      expect(report.calls).toMatchObject({ calls: 0, billedUsd: 0 });
+      expect(report.arms.map((a) => a.calls.calls)).toEqual(report.arms.map(() => 0));
+      expect(message(report.warnings)).toEqual([NO_CALLS]);
+
+      const arm = report.arms[0]?.armId as string;
+      for (const args of [[], ["--trials"], ["--arm", arm, "--trials"]]) {
+        const text = await ok(project, "show", run, ...args);
+        // The selection and every arm, the ones filtered out included.
+        expect(text.split(MISSING)).toHaveLength(report.arms.length + 2);
+        expect(text).toContain(`no_calls_recorded: ${NO_CALLS}`);
+        expectNoUsage(text);
+      }
+      const trials = (await json<RunReport>(project, "show", run, "--arm", arm, "--trials")).trials;
+      expect(trials.length > 0).toBe(example === "per-case");
+      const rows = await ok(project, "show", run, "--arm", arm, "--trials");
+      expect(rows.split("; origin missing; calls missing;")).toHaveLength(trials.length + 1);
+
+      const subjects = [assessments[0]?.id as string, ...(trials[0] === undefined ? [] : [trials[0].id])];
+      for (const id of subjects) {
+        const view = await json<AssessmentEvidenceReport | ObservationReport>(project, "show", id);
+        expect(message(view.warnings)).toEqual([NO_CALLS]);
+        expect(message(view.run?.warnings ?? [])).toEqual([NO_CALLS]);
+        const text = await ok(project, "show", id);
+        expect(text).toContain(`no_calls_recorded: ${NO_CALLS}`);
+        expect(text).not.toContain("Zero calls");
+      }
+
+      expect(await ok(project, "import", source)).toContain("stored 0,");
+      expect((await json<ProjectListing>(project, "list")).counts).toEqual(listing.counts);
+      const bundle = join(project.directory(), "bundle.json");
+      await ok(project, "export", "--all", "--to", bundle);
+      const exported = readFileSync(bundle, "utf8");
+      expect(exported).toContain("Zero calls and zero billed cost shown for this run are not a measurement");
+      expect(exported).not.toContain(NO_CALLS);
+
+      // Another version of the run is a conflict, whose warnings read the same way.
+      const manifestPath = join(source, "research-results.json");
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { warnings?: unknown[] };
+      manifest.warnings = [{ code: "invented_limit", message: "An invented limit." }];
+      writeFileSync(manifestPath, JSON.stringify(manifest));
+      expect((await project.cli(["import", source])).code).toBe(9);
+      const conflicted = await ok(project, "show", run, "--json");
+      expect(conflicted).toContain("An invented limit.");
+      expect(conflicted).not.toContain("Zero calls");
+    },
+  );
+});
+
+test("calls that another source stored under a research result's run id are still reported", async () => {
+  const { project, run } = await setUp("per-case");
+  const research = await json<RunReport>(project, "show", run);
+  const [called, other] = research.arms.map((a) => a.armId) as [string, string];
+
+  // Another source's version of the same run, whose trials are all in one arm and made calls.
+  const store = openStore({ project: "demo", path: project.storePath });
+  await importFromAdapter(store, referenceAdapter, {
+    location: multiArmLiveRun(project.runs).location,
+    transform: (records) =>
+      records.flatMap((r): AnyRecord[] => {
+        if (r.kind === "source") return [r];
+        if (r.kind === "run") return [{ ...r, suite: research.suite, key: { ...r.key, runId: run } }];
+        if (r.kind !== "observation" || r.key.scheme !== "native") return [];
+        const key = { ...r.key, runId: run, armId: called };
+        return [{ ...r, suite: research.suite, key, outputs: [] }];
+      }),
+  });
+  store.close();
+
+  const [listed] = (await json<ProjectListing>(project, "list")).runs;
+  const report = await json<RunReport>(project, "show", run);
+  const unrelated = await json<RunReport>(project, "show", run, "--arm", other, "--trials");
+  for (const view of [listed, report, unrelated]) {
+    expect(view?.callsRecorded).toBe(true);
+    expect(view?.warnings.find((w) => w.code === "no_calls_recorded")?.message).toBe(NO_CALLS);
+  }
+  expect(report.calls.calls).toBeGreaterThan(0);
+  expect(listed?.calls).toEqual(report.calls);
+  for (const args of [["list"], ["show", run, "--trials"], ["show", run, "--arm", other, "--trials"]]) {
+    const text = await ok(project, ...args);
+    expect(text).not.toContain(MISSING);
+    expect(text).not.toContain("calls missing");
+    expect(text).not.toContain("origin missing");
+  }
+  expect(await ok(project, "show", run)).toContain(`calls ${report.calls.calls} (live`);
 });

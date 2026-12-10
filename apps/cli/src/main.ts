@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { checkCommand } from "./check-command";
 import {
   compareCommand,
   importCommand,
@@ -21,6 +22,8 @@ export { EXIT } from "./errors";
 const USAGE = `assay: record and inspect evaluation evidence
 
 usage:
+  assay check <directory-or-manifest>  check a research-results.json against the format version and
+                                       schema only; takes --json, and needs no project or store
   assay import <source-name-or-path>   read a source through the project's adapter and store it
   assay list                           sources, runs, and assessments in the project
   assay show [<id>]                    the evidence of a run, an assessment or one trial's
@@ -100,6 +103,7 @@ report says what was kept and what is unknown.
 
 const COMMON = ["config", "store", "json", "help"] as const;
 const ALLOWED: Readonly<Record<string, readonly string[]>> = {
+  check: ["json", "help"],
   import: COMMON,
   list: COMMON,
   show: [...COMMON, "arm", "artifacts", "members", "trials"],
@@ -123,6 +127,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   unrestrict: COMMON,
 };
 const ARGUMENTS: Readonly<Record<string, { min: number; max: number; usage: string }>> = {
+  check: { min: 1, max: 1, usage: "assay check <directory-or-manifest> [--json]" },
   import: { min: 1, max: 1, usage: "assay import <source-name-or-path>" },
   list: { min: 0, max: 0, usage: "assay list" },
   show: { min: 0, max: 1, usage: "assay show [<run-or-assessment-or-observation>]" },
@@ -263,6 +268,12 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
   };
   const first = positionals[0] as string;
   switch (command) {
+    case "check":
+      // An empty path would resolve to the working directory and could check some other manifest.
+      if (first === "") {
+        throw new CliError(EXIT.usage, "check needs a non-empty path", `usage: ${shape.usage}`);
+      }
+      return checkCommand(io, options.json, first);
     case "export":
       return exportCommand(io, options);
     case "delete":

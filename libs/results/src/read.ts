@@ -384,6 +384,45 @@ function checkCases(
   });
 }
 
+/** The manifest at `location`, found, read and parsed. Nothing in it is interpreted yet. */
+function openManifest(location: string): {
+  readonly directory: string;
+  readonly bytes: Buffer;
+  readonly value: unknown;
+} {
+  const directory = findResults(location);
+  if (directory === undefined) throw refuse(resolve(location), "", "unreadable_file");
+  const bytes = readManifestBytes(directory);
+  const parsed = parseJson(bytes);
+  if (parsed === undefined) throw refuse(directory, "", "invalid_json");
+  return { directory, bytes, value: parsed.value };
+}
+
+/** The version a parsed manifest states, if it is an object that states one. */
+const statedVersion = (value: unknown): unknown => (isObject(value) ? value.formatVersion : undefined);
+
+function checkSchema(directory: string, value: unknown): ResultsManifest {
+  const problems = new Problems();
+  manifestSchema.check(value, "", problems.found);
+  problems.throwIfAny(directory);
+  return value as ResultsManifest;
+}
+
+/**
+ * Checks the format version and schema of the manifest at `location` (the directory, or the manifest
+ * in it), and nothing else: no declaration is needed and no file it names is opened. Passing does not
+ * mean an import will accept the results.
+ *
+ * Throws `ResultsFormatError` for every refusal, an unsupported or missing version included.
+ */
+export function checkResultsManifest(location: string): void {
+  const { directory, value } = openManifest(location);
+  if (statedVersion(value) !== RESULTS_FORMAT_VERSION) {
+    throw refuse(directory, "formatVersion", "unsupported_version");
+  }
+  checkSchema(directory, value);
+}
+
 /**
  * Reads and checks the research results at `location` (the directory, or the manifest in it) against
  * the project's declaration, verifying every file the manifest names. It only reads.
@@ -395,12 +434,8 @@ export async function readResults(
   location: string,
   declaration: ResultsDeclaration,
 ): Promise<ResearchResults> {
-  const directory = findResults(location);
-  if (directory === undefined) throw refuse(resolve(location), "", "unreadable_file");
-  const bytes = readManifestBytes(directory);
-  const parsed = parseJson(bytes);
-  if (parsed === undefined) throw refuse(directory, "", "invalid_json");
-  const version = isObject(parsed.value) ? parsed.value.formatVersion : undefined;
+  const { directory, bytes, value } = openManifest(location);
+  const version = statedVersion(value);
   if (version !== RESULTS_FORMAT_VERSION) {
     // The version found is source text, so it is not repeated.
     throw new UnsupportedSourceVersionError(
@@ -412,10 +447,8 @@ export async function readResults(
   // A declaration that contradicts itself is the project's error, whatever the source holds.
   resultsMetrics(declaration);
 
+  const manifest = checkSchema(directory, value);
   const problems = new Problems();
-  manifestSchema.check(parsed.value, "", problems.found);
-  problems.throwIfAny(directory);
-  const manifest = parsed.value as ResultsManifest;
 
   const named = manifest.protocol.name;
   const protocol = Object.hasOwn(declaration.protocols, named) ? declaration.protocols[named] : undefined;

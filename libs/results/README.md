@@ -10,6 +10,27 @@ Three parties, and only the middle one is here:
 
 Two invented examples are in [examples](examples): `per-case` (two arms over the same questions, each scored by two rules) and `aggregate-only` (totals for three predictors over one population), with the declarations an adapter would pass for them in [examples/declarations.ts](examples/declarations.ts). [examples/adapter.ts](examples/adapter.ts) is an adapter over them for `assay import`.
 
+## Checking a manifest before import
+
+A producer can check a saved manifest before any adapter accepts its protocol:
+
+```sh
+assay check <directory-or-manifest> [--json]
+```
+
+The same check is `checkResultsManifest(location): void` from `@assay/sdk/results`. It returns when the manifest passes and throws `ResultsFormatError` for every refusal of the source. It takes no declaration, reads `research-results.json` and no other file, and looks only at the format version and the schema: the fields, their types and the values the format itself fixes.
+
+Passing is not acceptance. An import still checks:
+
+| Pending check | What it covers |
+| --- | --- |
+| `manifest_consistency` | What the manifest's parts say about each other and about the declaration, including valid arm references and unique, contained evidence paths. |
+| `protocol_acceptance` | Whether the adapter accepts the protocol, its revision, and per-case results. |
+| `case_consistency` | The case lines, and their agreement with the manifest. |
+| `referenced_file_verification` | Each listed file's presence, containment through links, size and digest. |
+
+An adapter can also refuse a directory that holds more than one source it recognizes (`ambiguous_source`); this check does not look for other sources.
+
 ## Using it in an adapter
 
 ```ts
@@ -166,7 +187,7 @@ For each protocol: the `suite`, the `revisions` read, whether `cases` are allowe
 
 ## Refusals
 
-Another `formatVersion` throws `UnsupportedSourceVersionError`. Everything else throws `ResultsFormatError`, a `SourceFormatError` whose `issues` are `{path, code}`: field paths such as `assessments[1].metrics[0].name` or `cases.line[3].verdicts[0].criteria[0].criterion` and codes such as `unknown_field`, `unknown_metric`, `unknown_criterion`, `duplicate`, `inconsistent_denominator`, `unsafe_path` or `digest_mismatch`. No message quotes a value, an unknown key, or a listed path from the source (the location given is named). The project's protocol and case rules are applied before any listed file is opened.
+In `readResults`, and so in an import, another or a missing `formatVersion` throws `UnsupportedSourceVersionError`. `checkResultsManifest` has no adapter to name, so it throws `ResultsFormatError` with the one issue `{path: "formatVersion", code: "unsupported_version"}`; its message states the supported version and not the one supplied. Everything else throws `ResultsFormatError`, a `SourceFormatError` whose `issues` are `{path, code}`: field paths such as `assessments[1].metrics[0].name` or `cases.line[3].verdicts[0].criteria[0].criterion` and codes such as `unknown_field`, `unknown_metric`, `unknown_criterion`, `duplicate`, `inconsistent_denominator`, `unsafe_path` or `digest_mismatch`. No message quotes a value, an unknown key, or a listed path from the source (the location given is named). The project's protocol and case rules are applied before any listed file is opened.
 
 A listed path that is not a regular file (a directory or a pipe, say) is refused without waiting on it. A listed file that no longer matches its digest or size is refused; it is never re-listed by the reader. A changed manifest imported again, without a new `addition` name, is a conflict, and after import a changed file shows as `changed`.
 

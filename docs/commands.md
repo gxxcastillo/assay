@@ -2,6 +2,24 @@
 
 Put `--config <path>`, `--store <path>`, and `--json` after the command name. With `--json`, the report is one JSON document on stdout and errors are JSON on stderr. Use `assay --help` for usage. See [store](store.md) for which commands create or upgrade a store.
 
+## `assay check <directory-or-manifest>`
+
+Checks a [`research-results.json`](../libs/results/README.md#checking-a-manifest-before-import) against the format version and schema, before an adapter has to accept its protocol. Name the manifest or the directory that holds it, relative to the working directory; an empty argument is a usage error (exit 2). It takes only `--json` (and `--help`). It reads the manifest and no other file, and uses no project configuration, adapter, or store.
+
+A pass exits 0 and names the supported version, the scope of the check, and what is still checked at import. With `--json`:
+
+```json
+{
+  "scope": "manifest_schema",
+  "formatVersion": "research-results/1",
+  "pending": ["manifest_consistency", "protocol_acceptance", "case_consistency", "referenced_file_verification"]
+}
+```
+
+So a manifest with a broken arm reference or absent evidence passes here and is refused on import. The adapter can also refuse a directory that holds more than one source it recognizes.
+
+A refusal exits 5. Each problem is a field path and a code; no value, unknown key, or parser excerpt from the manifest is repeated. With `--json`, `error.issues` holds every `{path, code}`. Text lists the first ten and counts the rest. A missing or unsupported format version is the one issue `formatVersion: unsupported_version`.
+
 ## `assay import <source-name-or-path>`
 
 Reads one source through the project's adapter and stores what it yields in a single atomic import. Pass a configured source name or a path relative to the working directory. If the path names a directory, the adapter interprets that directory as one source. The CLI does not enumerate runs. The report counts stored, unchanged, and conflicting records by kind.

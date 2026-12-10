@@ -1,4 +1,5 @@
 import { SourceFormatError } from "@assay/adapter-contract";
+import { RESULTS_FORMAT_VERSION } from "./format";
 
 // A results source is refused with where and why, never with what: a field path and a code. Nothing
 // read from the source (a value, an unknown key, a path it names, a parser's excerpt) is quoted, so a
@@ -6,6 +7,7 @@ import { SourceFormatError } from "@assay/adapter-contract";
 
 export type ResultsIssueCode =
   | "invalid_json"
+  | "unsupported_version"
   | "invalid_type"
   | "invalid_value"
   | "too_deep"
@@ -46,7 +48,11 @@ const SHOWN = 10;
 function describe(issues: readonly ResultsIssue[]): string {
   const shown = issues
     .slice(0, SHOWN)
-    .map((issue) => `${issue.path === "" ? "(manifest)" : issue.path}: ${issue.code}`)
+    .map((issue) => {
+      const supported =
+        issue.code === "unsupported_version" ? ` (the supported version is ${RESULTS_FORMAT_VERSION})` : "";
+      return `${issue.path === "" ? "(manifest)" : issue.path}: ${issue.code}${supported}`;
+    })
     .join("; ");
   return issues.length > SHOWN ? `${shown}; and ${issues.length - SHOWN} more` : shown;
 }

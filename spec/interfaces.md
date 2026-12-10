@@ -12,6 +12,8 @@ An adapter translates its source into records. Assay supplies the project and im
 
 The producer writes the [versioned manifest and evidence](../libs/results/README.md). The adapter chooses which protocols and metrics to accept, including whether a protocol may supply per-case data. The shared reader validates the declaration and files and maps them to ordinary records. A [named addition](../libs/results/README.md#adding-to-a-recorded-execution) can attach another scoring to the same execution.
 
+A producer can [check a manifest](../libs/results/README.md#checking-a-manifest-before-import) before an adapter accepts its protocol. That check covers the format version and schema alone: it opens only the manifest, uses no declaration, project, or store, and reports the checks left to import. The adapter's declaration still decides whether anything else the manifest names is read.
+
 ## The comparison library
 
 [`@assay/compare`](../libs/compare/README.md) reads two explicit assessment versions through the store. It reports alignment, coverage, comparable deltas, and evidence links as plain data. The workspace library accepts a policy within its evidence gates. The CLI supplies no policy, and the consumer SDK exports policy types only.

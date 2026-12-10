@@ -24,6 +24,7 @@
         "@assay/export": "workspace:*",
         "@assay/inspect": "workspace:*",
         "@assay/records": "workspace:*",
+        "@assay/results": "workspace:*",
         "@assay/run": "workspace:*",
         "@assay/store": "workspace:*",
       },

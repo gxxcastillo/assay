@@ -1,6 +1,6 @@
 # @assay/assess
 
-Reassesses saved evidence through a project's adapter and records the result as a NEW assessment beside the original. It reads and writes through the store's public interface, writes nothing to the project's files, and has no I/O of its own beyond verifying and reading the saved output artifacts.
+Verifies saved outputs, passes them to a project's scorer, and records a new assessment alongside the original.
 
 ```ts
 import { rescore } from "@assay/assess";

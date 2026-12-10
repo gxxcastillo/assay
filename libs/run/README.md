@@ -1,6 +1,6 @@
 # @assay/run
 
-Delegates a run to a project's own runner through its adapter, then takes what the runner wrote into the same history as an imported run. The runner is used as it always is: it writes its native files, and Assay reads them back through the adapter's own `import`. A delegated run and a direct import of the same files are therefore one piece of evidence, and importing the files later changes nothing. The library reads and writes through the store's public interface, reads no clock, and has no I/O of its own.
+Dispatches a project's runner through its adapter and imports the native files the runner returns. Importing those same files directly later adds no new execution.
 
 ```ts
 import { run } from "@assay/run";

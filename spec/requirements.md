@@ -10,7 +10,7 @@ Assay's intended benefit is a consistent workflow for preserving and using that 
 
 The primary users are the developer conducting experiments and coding agents acting on the developer's instructions. An agent project and a vision project provide the initial concrete requirements. A prospective consumer is not a reason to invent additional machinery.
 
-Assay is a small library and CLI. It uses its own local store, with no third-party backend (decided 2026-11-12). A service or dashboard is not assumed.
+Assay is a library and CLI for recording and comparing evidence from project-owned evaluators.
 
 ## Supported workflows
 

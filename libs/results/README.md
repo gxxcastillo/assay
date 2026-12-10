@@ -185,3 +185,11 @@ One `source` (identity: the system and `research-results:<executionId>`, or an a
 - Observations have no calls and no `derivedFrom`: their origin is `none` and each counts as one independent repetition. Reports total this as zero: `show` prints 0 calls and $0 billed for the run, which is not a measurement, and the run warning `no_calls_recorded` says so. Cases that share inputs or reused readings are not independent samples; a producer says so in a warning.
 - Totals only: assessments have no members, `expectedTrials` is `missing`, the run warns `per_case_data_unavailable`, and a denominator is a metric, not a number of trials. `compare` computes no delta unless both sides state the same dataset, expectation version and context or protocol.
 - With cases paired, `compare` computes the deltas and lists the case changes under any of these differences. A different context or protocol, or a scorer difference the comparison policy does not accept, flags the comparison incomparable and nothing is labelled. A different dataset or expectation version flags it only incomplete: a case whose scenario or expectation digest differs is not labelled, and no aggregate metric is.
+
+### Inspecting shared files
+
+`show <run>` includes shared files from the run's own delivery and additions imported for that exact run version under the same adapter `system`. It verifies each shared file where a delivery that brought it was read. Within that view, a file is a trial output if a displayed observation names it, or if every included delivery that brought it also brought an observation naming it. One delivery naming a file as an output does not erase another delivery's shared use of the file.
+
+When the base results are imported after an addition, the run view includes the base delivery if it brought the same run version under the same `system`. For delivery and shared-file conflicts, `show <run>` and `list` use the same scope as the run's shared files.
+
+`show <assessment>` lists the shared files from the delivery that first stored that assessment. For an assessment first stored from an addition, it also reports conflicts in that addition's source and files, regardless of the adapter `system`. An identical assessment in a later delivery keeps its original association.

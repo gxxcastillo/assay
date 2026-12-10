@@ -3,7 +3,7 @@
 A consistent, read-only, in-memory copy of a live SQLite database, made without touching the database. Adapters use it to import from the store of a running application.
 
 ```ts
-import { openSnapshot, SnapshotError } from "@assay/sqlite-snapshot";
+import { openSnapshot, SnapshotError } from "@assay/sdk/sqlite";
 
 try {
   const db = openSnapshot("/path/to/app.db"); // a bun:sqlite Database, private to the caller

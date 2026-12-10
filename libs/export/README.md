@@ -16,7 +16,7 @@ result.digest; // the digest of its canonical content
 
 ## The selection
 
-Explicit things, never "whatever looks relevant": `runs` (run keys), `assessments` (exact record ids), `observations` (exact record ids), or `all` (every stored run and assessment). An empty selection, something not stored, or an id of the wrong kind throws `ExportSelectionError` before anything is read or written (a restricted project is refused first).
+Select `runs` by run key, `assessments` or `observations` by exact record ID, or `all` for every stored run and assessment. An empty selection, missing record, or wrong record kind throws `ExportSelectionError`. Access is checked before selection.
 
 - A run brings all its observations (every stored version), their evaluations, and its assessments.
 - An assessment brings its member evaluations, the observations they judged, the populations it supersedes, and its run.
@@ -35,14 +35,16 @@ Whatever a record points at is included, and so is every stored version of every
 - `deletions`: copies the user deleted, with when and why.
 - `completeness`: `selfContained` is true only when no artifact is named. **Artifact bytes are never exported**, so any named artifact makes the bundle not self-contained, and `artifacts.unavailable` counts those that cannot be had as recorded.
 
-The same selection of the same store is the same bytes: keys are sorted and nothing reads a clock or generates an id.
+The same selection of unchanged evidence and artifact availability produces the same bytes. The bundle uses sorted keys and adds no export timestamp or generated ID. Building it uses several store reads, so a concurrent import can affect the result.
 
 ## The order, and what each step refuses
 
 1. `store.requireAccess("export")`, for every destination and any selection, an empty one included. A restricted project is refused with the reason stored with the restriction (`ProjectRestrictedError`; for a hosted destination, `ExportRefusedError` with every reason), and nothing is read or written.
 2. A **hosted** destination needs the project's opt-in for that destination (`store.enableDestination`), which is off by default: otherwise `ExportRefusedError` (check `destination_opt_in`). Even when enabled it ends in `HostedTransportNotImplementedError`: no hosted transport exists, so nothing is ever sent.
 3. The selection must name something.
-4. A **local** destination must be an absolute path outside every git repository and the agent memory directory (unless `allowInsideRepository`), and not an existing file (unless `overwrite`): `ExportDestinationError`.
-5. The bundle is built and written owner-only through a temporary file, so a failure leaves no file.
+4. A **local** destination must be an absolute path that passes the [store's repository check](../../docs/store.md#location) (unless `allowInsideRepository`) and names a new file (unless `overwrite`). A refused path throws `ExportDestinationError`.
+5. Assay writes a temporary file with owner-only permissions and publishes it once complete.
 
-Records are exported as stored, including the locators they were read from, which can name paths on this machine. Sightings (where and when each import read a record) are not exported.
+## Limits
+
+A local export is a separate copy of project evidence. It includes record locators, which can contain local paths. It omits per-import sightings and artifact bytes. A deletion mark is per artifact version, so a different version pointing at the same removed file appears as `missing`.

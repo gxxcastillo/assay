@@ -3,7 +3,7 @@
 What a Git work tree says about a chosen set of files: the checked-out commit, which of the files differ from it, their digests now, and what a commit holds of them. Adapters use it to record which version of a scorer produced a result, and to ask whether two commits hold the same bytes of it.
 
 ```ts
-import { GitStateError, openGitObjects, readFileState, repositoryRoot } from "@assay/git";
+import { GitStateError, openGitObjects, readFileState, repositoryRoot } from "@assay/sdk";
 
 const repository = repositoryRoot("/path/inside/the/work/tree"); // the work-tree root
 

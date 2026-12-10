@@ -3,7 +3,7 @@
 Lets a project's own eval command put the evidence it has just written into Assay's store in the same process, so the separate `assay import <dir>` step is not needed. It does what `assay import` does and nothing more: the project's adapter reads the native files, the result is judged, and the records are imported as one atomic write. Runners, scoring, file formats and what counts as acceptable stay the project's.
 
 ```ts
-import { describeRecordingFailure, recordEvidence, recordingRequested } from "@assay/record";
+import { describeRecordingFailure, recordEvidence, recordingRequested } from "@assay/sdk/record";
 
 // The caller decides whether to record at all. Nothing in this library runs unless it is called.
 if (recordingRequested(options.record, process.env)) {

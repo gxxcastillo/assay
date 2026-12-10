@@ -1,6 +1,6 @@
 # @assay/compare
 
-Compares two assessments and returns the result as plain data. It reads through the store's public interface, never writes, and has no I/O of its own: formatting is the caller's job.
+Compares two stored assessments and returns a report as plain data. The caller formats it.
 
 ```ts
 import { compare } from "@assay/compare";
@@ -84,7 +84,7 @@ A source that keeps summaries and no per-case data has no members and no observa
 
 ## The policy hook
 
-`ComparisonPolicy` is optional input: an identity (`id`, `version`, optional `settings`) and three optional methods. Project scoring stays in the project; Assay computes no statistics, only counts, deltas, overlap, and coverage.
+Within the Assay workspace, `compare` accepts an optional `ComparisonPolicy`. The consumer SDK exposes the policy types only, and the CLI does not load a policy. A policy has an identity (`id`, `version`, optional `settings`) and three optional methods. Project scoring stays in the project; Assay computes no statistics, only counts, deltas, overlap, and coverage.
 
 - `acceptScorerDifference(difference)` is asked only when the sides' evaluator or scorer attribution differs or is unknown. Without an acceptance, no label is given and the report makes no system-change claim. An acceptance and its reason are reported, and the flag becomes a note.
 - `metric(context)` returns the direction of improvement for an aggregate metric, or "not comparable" with a reason.
@@ -93,5 +93,3 @@ A source that keeps summaries and no per-case data has no members and no observa
 Each question carries what the policy needs to read the two sides. A `SideContext` (`baseline` and `candidate` in `acceptScorerDifference`; `baselineSide` and `candidateSide` in `metric` and `criterion`) names the assessment, its evaluator, scorer attribution, expectation version, and settings, and the run it belongs to: `run: { identity, stored }`, the run's logical identity (the same string for every assessment of one run) and whether its record is in the store. Every question also carries `sameRun: boolean`, the one answer compare itself uses for its dataset and warning rules: both sides are assessments of one stored run, the same version of it read on both, whether they name the same arm or different arms. It is never true when the run is not stored, even if both sides name it. A policy can use it to read two assessments of one run as scored by one process; compare's own gate on scorers is unchanged and still asks the policy only where the sides' evaluator or scorer attribution differs or is unknown. A policy that reads none of these fields is unaffected.
 
 Assay calls `criterion` and `metric` only where every condition in [When a label appears](#when-a-label-appears) holds. Anything else is unlabelled and says why.
-
-Without a policy, nothing is labelled an improvement or a regression anywhere in the report.

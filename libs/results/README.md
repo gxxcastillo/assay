@@ -84,8 +84,8 @@ Every object has exactly these fields; any other is refused. The free JSON of `c
 | `assessments` | at least one, below. |
 | `artifacts` | `{role: name, path, digest: "sha256:<64 hex>", size}` each. |
 | `cases` | optional `{path, digest, size}` of the case lines. Without it the results are totals only. |
-| `warnings` | optional `{code: name, message}`: limits the producer states; they become run warnings. The codes `assembled_after_execution`, `per_case_data_unavailable` and `no_calls_recorded` are the library's. |
-| `notes` | optional text. Stays in the manifest; copied into no record. |
+| `warnings` | optional list of `{code: name, message}`, each `code` once: limits the producer states; they become run warnings. The codes `assembled_after_execution`, `per_case_data_unavailable` and `no_calls_recorded` are the library's. |
+| `notes` | optional list of text. Stays in the manifest; copied into no record. |
 
 An assessment is one arm under one scoring rule:
 
@@ -110,7 +110,8 @@ JSON Lines, one line per arm and case:
 ```
 
 - `caseId` is a name, the same in every arm that ran the case: it is what pairs cases across arms.
-- `outcome` is `completed`, `failed`, `skipped` or `interrupted`. A failed case has an `errorCode` (a name); a completed one has none; only a completed one has verdicts.
+- `outcome` is `completed`, `failed`, `skipped` or `interrupted`. A failed case has an `errorCode` (a name); a completed one has none; a skipped or interrupted one may have one.
+- `verdicts` is required on every row, as a list of `{scoring, expectationDigest, criteria}`; it is `[]` for a case that did not complete. A verdict's `criteria` has at least one `{criterion, state}`.
 - `scenarioDigest` and `expectationDigest` are Known digests; the reason for a missing one is a name.
 - `evidence` (optional) names listed artifacts that hold the case's saved evidence. They become the observation's outputs, which `assay show` lists and verifies as that trial's evidence. A listed file no case names, and the manifest, are shown as shared files of the run: with the run and its assessments, not with a trial.
 - A criterion state is `passed`, `failed`, `not_evaluated`, `inapplicable` or `error`. `not_evaluated` means waiting for a judgment and counts as pending review; use `inapplicable` where there is nothing to judge.
@@ -152,7 +153,7 @@ For readers of stored records and authors of adapters:
 | Name of a file some case row names in `evidence` | its path | its path |
 | Name of the manifest, the case lines and every other listed file | its path | `//research-results-addition:` and the JSON array `[addition, path]` |
 
-The arrays are written as `JSON.stringify` writes them, with no spaces. An artifact's scope stays the `executionId` and its locator the real relative path. `@assay/records` builds and recognizes these names (`additionSourceId`, `additionArtifactName`, `additionOfSource`).
+The arrays are written as `JSON.stringify` writes them, with no spaces. An artifact's scope stays the `executionId` and its locator the real relative path. `@assay/sdk` exports the functions that build and recognize these names (`additionSourceId`, `additionArtifactName`, `additionOfSource`).
 
 Both prefixes are reserved. Any other kind of source an adapter imports must use no source id that starts with `research-results-addition:` and no artifact name that starts with `//research-results-addition:`. A listed path cannot start with `//`.
 

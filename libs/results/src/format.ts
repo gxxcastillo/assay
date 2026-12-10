@@ -16,9 +16,10 @@ import {
 } from "./check";
 import type { Infer } from "./check";
 
-// The research-results format, version 1: one manifest, `research-results.json`, for one execution,
-// with an optional JSON Lines file of per-case results and the files it refers to, all inside the
-// manifest's directory. The types are derived from the schemas that check them. See ../README.md.
+// The research-results format, version 1: one manifest, `research-results.json`, which is one
+// delivery about one execution, with an optional JSON Lines file of per-case results and the files it
+// refers to, all inside the manifest's directory. The types are derived from the schemas that check
+// them. See ../README.md.
 
 export const RESULTS_FILE = "research-results.json";
 

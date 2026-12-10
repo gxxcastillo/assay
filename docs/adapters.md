@@ -27,6 +27,8 @@ export default defineAdapter({
 
 The `@assay/testing` package holds a small reference adapter (`referenceAdapter`) over an invented source format, with fixture builders; it shows the pieces an adapter has to get right.
 
+Source ids that start with `research-results-addition:` and artifact names that start with `//research-results-addition:` are reserved for [additions to research results](../libs/results/README.md#names-in-the-records); no other kind of source may use them.
+
 ## The conformance suite
 
 The conformance suite is one set of checks every adapter must pass. It registers `bun:test` tests that run the adapter against fixtures you invent and a real SQLite store in a temp directory. It checks that the adapter:

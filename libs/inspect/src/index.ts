@@ -6,7 +6,7 @@ export type { ArtifactState } from "./artifact";
 export { emptyControls, projectControls } from "./controls";
 export type { ProjectControls } from "./controls";
 export { countLineage, countOutcomes, originOf, summarizeCalls } from "./calls";
-export { describeIdentity, describeKey } from "./describe";
+export { describeIdentity, describeKey, describeSourceId } from "./describe";
 export { AmbiguousSubjectError, RunNotFoundError, SubjectNotFoundError, UnknownArmError } from "./errors";
 export { summarizeImport } from "./import-summary";
 export {

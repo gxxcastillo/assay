@@ -18,7 +18,7 @@ import type {
   RunReport,
   SharedArtifactEntry,
 } from "@assay/inspect";
-import { describeKey } from "@assay/inspect";
+import { describeKey, describeSourceId } from "@assay/inspect";
 import type { RunStatus } from "@assay/store";
 
 // Plain text for people. Every function here turns a report into lines; none of them decides
@@ -271,13 +271,18 @@ function fileLines<E extends EvidenceFile>(
 const trialFileLines = (report: FileReport<ArtifactEntry>, all: boolean): string[] =>
   fileLines("TRIAL ARTIFACTS", report, all, trialText);
 
-/** The run's own files, left out when it has none. */
+/** The run's own files, left out when it has none. An addition's file is named by its path. */
 function sharedFileLines(report: FileReport<SharedArtifactEntry>, all: boolean): string[] {
+  const entries = report.entries.map((file) =>
+    file.addition === undefined ? file : { ...file, name: file.locator },
+  );
   return report.total === 0
     ? []
     : [
         "",
-        ...fileLines("SHARED RUN ARTIFACTS", report, all),
+        ...fileLines("SHARED RUN ARTIFACTS", { ...report, entries }, all, (file) =>
+          file.addition === undefined ? "" : `  [addition ${file.addition}]`,
+        ),
         indent("shared by the whole run: not the evidence of any one arm, trial or score"),
       ];
 }
@@ -345,7 +350,7 @@ export function formatRun(
     report.source === null
       ? undefined
       : indent(
-          `            by adapter ${report.source.adapter.name} ${report.source.adapter.version} at ${report.source.importedAt} (${report.source.system} ${report.source.sourceId})`,
+          `            by adapter ${report.source.adapter.name} ${report.source.adapter.version} at ${report.source.importedAt} (${report.source.system} ${describeSourceId(report.source.sourceId)})`,
         ),
     report.source?.operation?.name === "run"
       ? delegationLines(report.source.operation).map((l) => indent(l))
@@ -547,7 +552,7 @@ export function formatListing(
       ? indent("none")
       : listing.sources.flatMap((s) => [
           indent(
-            `${s.system} ${s.sourceId}   ${shortId(s.id)}${s.conflict ? "   CONFLICT: more than one version" : ""}`,
+            `${s.system} ${describeSourceId(s.sourceId)}   ${shortId(s.id)}${s.conflict ? "   CONFLICT: more than one version" : ""}`,
           ),
           indent(
             `adapter ${s.adapter.name} ${s.adapter.version}; imported ${s.importedAt}; from ${s.locations.join("; ")}`,

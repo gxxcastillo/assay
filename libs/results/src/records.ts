@@ -3,6 +3,7 @@ import {
   SCHEMA_VERSIONS,
   additionArtifactName,
   additionSourceId,
+  executionSourceId,
   identityKey,
   known,
   missing,
@@ -124,7 +125,7 @@ export function resultsRecords(
     schemaVersion: SCHEMA_VERSIONS.source,
     project,
     system,
-    sourceId: addition === undefined ? `research-results:${runId}` : additionSourceId(runId, addition),
+    sourceId: addition === undefined ? executionSourceId(runId) : additionSourceId(runId, addition),
     // The manifest lists every other file by digest, and each was verified against it.
     contentDigest: results.manifestFile.digest,
     locator: results.directory,

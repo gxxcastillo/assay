@@ -1,4 +1,6 @@
+import { additionOfSource, executionSourceId, readAdditionArtifactName } from "@assay/records";
 import type {
+  ArtifactRecord,
   AssessmentRecord,
   ObservationKey,
   ObservationRecord,
@@ -122,12 +124,55 @@ export function trialOutputs(
 const sightedBy = (entry: StoredEntry, sources: ReadonlySet<RecordId<"source">>): boolean =>
   entry.sightings.some((s) => s.source !== undefined && sources.has(s.source));
 
+function sourceOf(store: Store, id: RecordId<"source">): SourceRecord | undefined {
+  const record = store.getVersion(id)?.record;
+  return record?.kind === "source" ? record : undefined;
+}
+
+/** The source versions an entry has come with, each once, in the order first seen. */
+const sightingSources = (entry: StoredEntry): RecordId<"source">[] => [
+  ...new Set(entry.sightings.flatMap((s) => (s.source === undefined ? [] : [s.source]))),
+];
+
+/**
+ * The name of the addition to this run's execution that a source version delivered, when it is one.
+ * It must come from the same system as the source the run version was first stored with.
+ */
+function additionOf(store: Store, run: Versioned<RunRecord>, id: RecordId<"source">): string | undefined {
+  const source = sourceOf(store, id);
+  if (source === undefined || run.record.source === undefined) return undefined;
+  return source.system === sourceOf(store, run.record.source)?.system
+    ? additionOfSource(source.sourceId, run.record.key.runId)
+    : undefined;
+}
+
+/**
+ * The source versions whose files and conflicts belong to the view of this exact run version: the one
+ * it was first stored with and every version of an addition that sighted it. When it was first stored
+ * from an addition, also the first version of the execution's own results that sighted it. Those own
+ * results come first, whatever the order of import.
+ */
+export function runViewSources(store: Store, run: StoredEntry<RunRecord>): RecordId<"source">[] {
+  const first = run.record.source;
+  if (first === undefined) return [];
+  const seen = sightingSources(run);
+  const additions = seen.filter((id) => additionOf(store, run, id) !== undefined);
+  if (!additions.includes(first)) return [...new Set([first, ...additions])];
+  const system = sourceOf(store, first)?.system;
+  const own = seen.find((id) => {
+    const source = sourceOf(store, id);
+    return source?.system === system && source?.sourceId === executionSourceId(run.record.key.runId);
+  });
+  return own === undefined ? additions : [own, ...additions];
+}
+
 /**
  * The files `sources` declare for the run as a whole: artifacts one of those exact source versions
  * brought, scoped to the run's execution id. The source keeps out a file of another run with the same
- * execution id, and of another version of this source. A file that a trial lists as its output, in
- * `trials` or in any trial version those sources brought (of this run, or of another they brought
- * under the same execution id), is that trial's and not shared.
+ * execution id, and of another version of this source. A file is a trial's and not shared when a
+ * trial in `trials` lists it as its output, or when every one of those sources that brought it also
+ * brought a trial version listing it (of this run, or of another under the same execution id). So one
+ * delivery naming a file as a case's evidence does not take it from another that declared it shared.
  */
 export function sharedRunFileIds(
   store: Store,
@@ -137,40 +182,55 @@ export function sharedRunFileIds(
 ): RecordId<"artifact">[] {
   const brought = new Set(sources);
   const own = new Set(trials.flatMap((trial) => trial.record.outputs.map((output) => output.artifact)));
-  const found = new Set<RecordId<"artifact">>();
+  const found = new Map<RecordId<"artifact">, RecordId<"source">[]>();
   for (const source of brought) {
     for (const artifact of store.listArtifactsFrom(source)) {
-      if (artifact.record.scope === ref.key.runId && !own.has(artifact.id)) found.add(artifact.id);
+      if (artifact.record.scope !== ref.key.runId || own.has(artifact.id)) continue;
+      found.set(artifact.id, [...(found.get(artifact.id) ?? []), source]);
     }
   }
-  const isOutput = (id: RecordId<"artifact">): boolean =>
-    store.relations(id).referencedBy.some((related) => {
-      if (related.relation !== "output") return false;
-      const stored = store.getVersion(related.id);
-      return stored !== undefined && sightedBy(stored, brought);
+  const isOutput = (id: RecordId<"artifact">, from: readonly RecordId<"source">[]): boolean => {
+    const listing = store.relations(id).referencedBy.flatMap((related) => {
+      if (related.relation !== "output") return [];
+      return store.getVersion(related.id) ?? [];
     });
-  return [...found].filter((id) => !isOutput(id));
+    return from.every((source) => listing.some((trial) => sightedBy(trial, new Set([source]))));
+  };
+  return [...found].flatMap(([id, from]) => (isOutput(id, from) ? [] : [id]));
 }
 
-/** The files of `sharedRunFileIds`, each verified where the run was read from. */
+/**
+ * The files of `sharedRunFileIds` over `sources`, which are of the run versions `runs`. Each file is
+ * looked for only where a source that brought it was read from, never in the directory of another
+ * delivery about the same run, and a file that is an addition's own is labelled with its name.
+ */
 export function sharedRunFiles(
   store: Store,
   ref: RunRef,
+  runs: readonly StoredEntry<RunRecord>[],
   sources: readonly RecordId<"source">[],
   trials: readonly Versioned<ObservationRecord>[],
-  runLocations: readonly string[],
   verify: boolean,
 ): Promise<FileReport<SharedArtifactEntry>> {
-  const wanted = sharedRunFileIds(store, ref, sources, trials).map((id) => ({
-    id,
-    roots: runLocations,
-    label: { evidence: "shared_run" as const },
-  }));
+  const ofRuns = new Set(runs.flatMap(sightingSources));
+  const wanted = sharedRunFileIds(store, ref, sources, trials).map((id) => {
+    const file = store.getVersion(id) as StoredEntry<ArtifactRecord>;
+    const brought = sightingSources(file).filter((source) => ofRuns.has(source));
+    const roots = [...new Set(brought.flatMap((source) => store.getVersion(source)?.locations ?? []))];
+    // By the file's own name, which is reserved to additions, whichever system delivered it.
+    const named = readAdditionArtifactName(file.record.name);
+    const addition = named?.path === file.record.locator ? named.addition : undefined;
+    return {
+      id,
+      roots,
+      label: { evidence: "shared_run" as const, ...(addition === undefined ? {} : { addition }) },
+    };
+  });
   return fileReport(store, wanted, verify);
 }
 
 /** The stored run versions that came with any of `sources`, in the order stored. */
-function runVersionsFrom(
+export function runVersionsFrom(
   store: Store,
   ref: RunRef,
   sources: ReadonlySet<RecordId<"source">>,
@@ -195,7 +255,7 @@ export function runVersionWith(
   ref: RunRef,
   entry: StoredEntry,
 ): StoredEntry<RunRecord> | undefined {
-  const sources = new Set(entry.sightings.flatMap((s) => (s.source === undefined ? [] : [s.source])));
+  const sources = new Set(sightingSources(entry));
   return runVersionsFrom(store, ref, sources)[0] ?? defaultRunVersion(store, ref);
 }
 
@@ -214,11 +274,6 @@ export function judgedObservations(
     }
   }
   return [...judged.values()];
-}
-
-function sourceOf(store: Store, id: RecordId<"source">): SourceRecord | undefined {
-  const record = store.getVersion(id)?.record;
-  return record?.kind === "source" ? record : undefined;
 }
 
 /** The reassessment a source records, when the source is one. */

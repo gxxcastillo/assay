@@ -136,6 +136,11 @@ export interface ArtifactEntry extends EvidenceFile {
 /** A file the run's source declares for the run as a whole. It belongs to no trial, arm or score. */
 export interface SharedArtifactEntry extends EvidenceFile {
   readonly evidence: "shared_run";
+  /**
+   * The name of the addition that brought the file, for a file that is an addition's own; its `name`
+   * is then an encoded one and `locator` is the path. Absent for any other file.
+   */
+  readonly addition?: string;
 }
 
 /** A file the operation that made an assessment recorded reading, and not listed as anything else. */

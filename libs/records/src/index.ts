@@ -1,6 +1,13 @@
 // Public surface of @assay/records. Other modules in this package are internal.
 
-export { additionArtifactName, additionOfSource, additionSourceId } from "./addition";
+export {
+  additionArtifactName,
+  additionOfSource,
+  additionSourceId,
+  executionSourceId,
+  readAdditionArtifactName,
+  readAdditionSourceId,
+} from "./addition";
 export { DIGEST_PATTERN, canonicalJson, digestJson } from "./canonical";
 export type { Digest } from "./canonical";
 export type { Issue, IssueCode, Json } from "./check";

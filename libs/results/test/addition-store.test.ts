@@ -8,12 +8,11 @@ import type { AnyRecord, AssessmentRecord, RecordId } from "@assay/records";
 import type { ImportReport, Store } from "@assay/store";
 import { useWorkspace } from "@assay/testing/workspace";
 import { importResults } from "../src/index";
+import { JUDGMENTS, OUTPUTS, additionDirectory, baseDirectory, rewrite } from "./addition-support";
 import { EXAMPLES, copyExample, editCases, editManifest, listing } from "./support";
 import type { ExampleName } from "./support";
 
 const workspace = useWorkspace("demo");
-
-type Loose = Parameters<Parameters<typeof editManifest>[1]>[0];
 
 async function importInto(store: Store, directory: string, name: ExampleName = "per-case") {
   const { records } = await importResults(
@@ -38,85 +37,14 @@ const conflictKinds = (report: ImportReport) =>
     .map((o) => o.kind)
     .sort();
 
-const OUTPUTS = [0, 1, 2, 3, 4, 5].map((index) => `evidence/case-${index}.txt`);
-const JUDGMENTS = "evidence/judgments.jsonl";
-
-/** An invented per-case study that wrote its results as it ran, with one saved output per trial. */
-function baseDirectory(): string {
-  const directory = copyExample(workspace, "per-case");
-  editCases(directory, (rows) => {
-    for (const [index, row] of rows.entries()) {
-      writeFileSync(join(directory, OUTPUTS[index] as string), `invented answer ${index}\n`);
-      row.evidence = [OUTPUTS[index]];
-    }
-  });
-  rmSync(join(directory, "evidence/answers.jsonl"));
-  rmSync(join(directory, "evidence/readings-by-case.jsonl"));
-  editManifest(directory, (manifest) => {
-    manifest.assembled = "at_execution";
-    manifest.artifacts = [
-      ...manifest.artifacts.filter((a: { path: string }) => /\.py\.txt$/.test(a.path)),
-      ...OUTPUTS.map((path) => ({ role: "answer", ...listing(directory, path) })),
-    ];
-  });
-  return directory;
-}
-
-/** Replaces the assessments with one per arm under a judge's scoring, scored later. */
-const judged = (assessment: Loose): Loose => ({
-  ...assessment,
-  scoring: "judge",
-  evaluator: { id: "reading-study-judge", revision: "1", kind: "ai", model: "invented", prompt: "p1" },
-});
-
-/**
- * What a producer writes to add a scoring: the same execution and case rows, the new verdicts, copies
- * of the trial outputs and the judgments, in a directory of its own.
- */
-function additionDirectory(base: string, addition = "judge-reading"): string {
-  const directory = join(workspace.directory(), addition);
-  cpSync(base, directory, { recursive: true });
-  rmSync(join(directory, "evidence/export.py.txt"));
-  rmSync(join(directory, "evidence/score.py.txt"));
-  writeFileSync(join(directory, JUDGMENTS), "invented judgments\n");
-  editCases(directory, (rows) => {
-    for (const row of rows) {
-      row.verdicts = row.verdicts.slice(0, 1).map((verdict: Loose) => ({
-        ...verdict,
-        scoring: "judge",
-      }));
-    }
-  });
-  editManifest(directory, (manifest) => {
-    manifest.addition = addition;
-    manifest.assessments = manifest.assessments
-      .filter((a: { scoring: string }) => a.scoring === "strict")
-      .map(judged);
-    manifest.artifacts = [
-      ...manifest.artifacts.filter((a: { path: string }) => OUTPUTS.includes(a.path)),
-      { role: "judgments", ...listing(directory, JUDGMENTS) },
-    ];
-  });
-  return directory;
-}
-
-/** Rewrites one listed file and lists its new digest. */
-function rewrite(directory: string, path: string, text: string): void {
-  writeFileSync(join(directory, path), text);
-  editManifest(directory, (manifest) => {
-    const at = manifest.artifacts.findIndex((a: { path: string }) => a.path === path);
-    manifest.artifacts[at] = { role: manifest.artifacts[at].role, ...listing(directory, path) };
-  });
-}
-
 describe("importing an addition to per-case results", () => {
   test("adds its scoring without conflicts to the same run and observations", async () => {
     const store = workspace.open();
-    const directory = baseDirectory();
+    const directory = baseDirectory(workspace);
     const base = await importInto(store, directory);
     expect(base.report.conflicts).toBe(0);
     const before = store.counts();
-    const added = await importInto(store, additionDirectory(directory));
+    const added = await importInto(store, additionDirectory(workspace, directory));
 
     expect(added.report.conflicts).toBe(0);
     expect(idsOf(added.records, "run", "observation")).toEqual(idsOf(base.records, "run", "observation"));
@@ -154,8 +82,8 @@ describe("importing an addition to per-case results", () => {
 
   test("is a no-op when either directory is imported again where it was", async () => {
     const store = workspace.open();
-    const directory = baseDirectory();
-    const addition = additionDirectory(directory);
+    const directory = baseDirectory(workspace);
+    const addition = additionDirectory(workspace, directory);
     await importInto(store, directory);
     await importInto(store, addition);
 
@@ -166,8 +94,8 @@ describe("importing an addition to per-case results", () => {
   });
 
   test("stores the same evidence versions in the other order", async () => {
-    const directory = baseDirectory();
-    const addition = additionDirectory(directory);
+    const directory = baseDirectory(workspace);
+    const addition = additionDirectory(workspace, directory);
     const forward = workspace.open();
     const base = await importInto(forward, directory);
     const added = await importInto(forward, addition);
@@ -183,8 +111,8 @@ describe("importing an addition to per-case results", () => {
 
   test("records only a new location when it is imported from another place", async () => {
     const store = workspace.open();
-    const directory = baseDirectory();
-    const addition = additionDirectory(directory);
+    const directory = baseDirectory(workspace);
+    const addition = additionDirectory(workspace, directory);
     await importInto(store, directory);
     const first = await importInto(store, addition);
     const before = store.counts();
@@ -249,9 +177,9 @@ describe("importing an addition to totals", () => {
 
   test("of per-case results reports the run as a conflict, since it holds no cases", async () => {
     const store = workspace.open();
-    const directory = baseDirectory();
+    const directory = baseDirectory(workspace);
     await importInto(store, directory);
-    const addition = additionDirectory(directory);
+    const addition = additionDirectory(workspace, directory);
     editManifest(addition, (manifest) => {
       delete manifest.cases;
       for (const assessment of manifest.assessments) delete assessment.expectedCases;
@@ -266,16 +194,16 @@ describe("what an addition still reports as a conflict", () => {
   /** A store holding the study and its first addition, and the study's directory. */
   async function recorded() {
     const store = workspace.open();
-    const directory = baseDirectory();
+    const directory = baseDirectory(workspace);
     await importInto(store, directory);
-    const addition = additionDirectory(directory);
+    const addition = additionDirectory(workspace, directory);
     await importInto(store, addition);
     return { store, directory, addition };
   }
 
   test("other verdicts under a scoring already recorded", async () => {
     const { store, directory } = await recorded();
-    const corrected = additionDirectory(directory, "judge-correction");
+    const corrected = additionDirectory(workspace, directory, "judge-correction");
     editCases(corrected, (rows) => {
       rows[0].verdicts[0].criteria[1].state = "failed";
     });
@@ -290,7 +218,7 @@ describe("what an addition still reports as a conflict", () => {
 
   test("other bytes in a trial's output", async () => {
     const { store, directory } = await recorded();
-    const changed = additionDirectory(directory, "second-delivery");
+    const changed = additionDirectory(workspace, directory, "second-delivery");
     rewrite(changed, OUTPUTS[0] as string, "another answer\n");
     const kinds = conflictKinds((await importInto(store, changed)).report);
 
@@ -300,7 +228,7 @@ describe("what an addition still reports as a conflict", () => {
 
   test("a case that points to a new output", async () => {
     const { store, directory } = await recorded();
-    const changed = additionDirectory(directory, "second-delivery");
+    const changed = additionDirectory(workspace, directory, "second-delivery");
     writeFileSync(join(changed, "evidence/case-0-again.txt"), "another answer\n");
     editCases(changed, (rows) => {
       rows[0].evidence = ["evidence/case-0-again.txt"];
@@ -316,7 +244,7 @@ describe("what an addition still reports as a conflict", () => {
 
   test("another account of the run", async () => {
     const { store, directory } = await recorded();
-    const changed = additionDirectory(directory, "second-delivery");
+    const changed = additionDirectory(workspace, directory, "second-delivery");
     editManifest(changed, (manifest) => {
       manifest.question = { state: "known", value: "Another question?" };
     });

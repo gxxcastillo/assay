@@ -1,5 +1,13 @@
 import type { ImportOutput, ImportRequest } from "@assay/adapter-contract";
-import { SCHEMA_VERSIONS, identityKey, known, missing, recordId } from "@assay/records";
+import {
+  SCHEMA_VERSIONS,
+  additionArtifactName,
+  additionSourceId,
+  identityKey,
+  known,
+  missing,
+  recordId,
+} from "@assay/records";
 import type {
   AnyRecord,
   ArtifactRecord,
@@ -24,6 +32,9 @@ import type { ResearchResults, ResultsFile } from "./read";
 // names one arm, so `compare` pairs cases across arms. Observations carry no calls and no
 // `derivedFrom`: an answer composed from saved model readings neither made a call of its own nor
 // reuses one observation.
+//
+// An addition maps to the same run, arms and observations as the execution it adds to. Only its source
+// and its own files take other names, so it is new evidence and not a changed copy of the first results.
 
 const NO_CASES = "the results hold totals only; no per-case results were imported";
 
@@ -105,6 +116,7 @@ export function resultsRecords(
   const { suite } = protocol;
   const { name: adapterName, version, system } = declaration.adapter;
   const runId = manifest.executionId;
+  const { addition } = manifest;
   const runKey = { scheme: "native", runId } as const;
 
   const source: SourceRecord = {
@@ -112,7 +124,7 @@ export function resultsRecords(
     schemaVersion: SCHEMA_VERSIONS.source,
     project,
     system,
-    sourceId: `research-results:${runId}`,
+    sourceId: addition === undefined ? `research-results:${runId}` : additionSourceId(runId, addition),
     // The manifest lists every other file by digest, and each was verified against it.
     contentDigest: results.manifestFile.digest,
     locator: results.directory,
@@ -158,12 +170,17 @@ export function resultsRecords(
     warnings: runWarnings(results),
   };
 
+  // A file a case names as evidence is that trial's output. It keeps its path as its name in an
+  // addition too, so the observation that lists it stays the same.
+  const outputs = new Set((results.cases ?? []).flatMap((row) => row.evidence ?? []));
+  const nameOf = (path: string): string =>
+    addition === undefined || outputs.has(path) ? path : additionArtifactName(addition, path);
   const artifact = (file: ResultsFile): ArtifactRecord => ({
     kind: "artifact",
     schemaVersion: SCHEMA_VERSIONS.artifact,
     project,
     scope: runId,
-    name: file.path,
+    name: nameOf(file.path),
     contentDigest: file.digest,
     size: file.size,
     custody: "referenced",

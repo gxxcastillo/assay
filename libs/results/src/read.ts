@@ -95,7 +95,10 @@ function parseJson(bytes: Uint8Array): { readonly value: unknown } | undefined {
   }
 }
 
-/** A path that names a file below the manifest's directory by its text alone; links are judged on read. */
+/**
+ * A path that names a file below the manifest's directory by its text alone; links are judged on read.
+ * Refusing empty segments also keeps every listed path out of the names an addition gives its files.
+ */
 const isPlainPath = (path: string): boolean =>
   !path.includes("\\") &&
   !path.includes("\0") &&

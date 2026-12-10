@@ -74,6 +74,11 @@ export const manifestSchema = obj({
   formatVersion: oneOf([RESULTS_FORMAT_VERSION]),
   /** Saved by the producer before or at execution; never made when the results are read. */
   executionId: name(),
+  /**
+   * Stated by a manifest that adds to an execution, such as with another scoring: it names that one
+   * delivery, which is not edited afterwards. The execution's own results state none.
+   */
+  addition: optional(name()),
   protocol: obj({ name: name(), revision: name() }),
   assembled: oneOf(["at_execution", "after_execution"]),
   question: knownOf(text()),

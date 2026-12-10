@@ -42,6 +42,14 @@ Not supported by this decision: a fresh clone, hosted CI or a container build th
 
 Reason: more than one consumer needs the same thing, a study's results imported per case or in totals with their files verified and refusals that do not leak private values. Two project-owned readers would duplicate the strictness, containment and redaction rules, where a fault is costly and easy to leave in one copy. The condition on this decision is that no project needs its own branch in the shared reader; it holds for a per-case study and for a totals-only test, which differ only in their declaration and in whether they list cases. If a later source needs such a branch, that project keeps its own reader.
 
+## Adding to a recorded execution
+
+**Decided 2026-12-09:** a manifest of the shared format may say that it adds to an execution, with an optional `addition` name in `research-results/1` ([as built](interfaces.md#the-research-results-format-and-reader-as-built)). Its source and its own files take names of their own under the same run; the run, the trials and their outputs keep theirs. Manifests without the field are read and mapped as before.
+
+Reason: a study is often scored again after it was recorded. A second manifest under the same execution was a changed copy of the first, so the import reported conflicts on the source and its files although nothing disagreed, and a real disagreement could not be told from them. A new `executionId` would have recorded a second run, with the new scores on other trials than the earlier ones.
+
+Consequences: the format version is unchanged, so a reader from before the field refuses an addition as `unknown_field` rather than as an unsupported version. The reader still sees one manifest at a time and never the store, so keeping an execution's manifests consistent is the producer's task ([the rules](../libs/results/README.md#adding-to-a-recorded-execution)). The two name prefixes of additions are reserved against every other kind of source. No record schema or adapter version changes.
+
 ## Open design choices
 
 | Question | Tradeoff and current leaning |

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, cpSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
+import type { ComparisonReport } from "@assay/compare";
 import type { AssessmentEvidenceReport, ObservationReport, ProjectListing, RunReport } from "@assay/inspect";
 import { recordId } from "@assay/records";
 import type { AnyRecord } from "@assay/records";
@@ -317,6 +318,8 @@ const MISSING = "calls and cost: missing";
 function expectNoUsage(text: string): void {
   expect(text).not.toMatch(/\bcalls \d|\d calls?\b|billed \$|\$0|not billed|Zero calls/);
   expect(text).not.toMatch(/origin (none|live|mock|replay|mixed)|trials?, none\)/);
+  // A trial line of `compare` names its origin after the outcome.
+  expect(text).not.toMatch(/(completed|failed|skipped|interrupted), (none|live|mock|replay|mixed)\b/);
 }
 
 describe("a research result records no calls", () => {
@@ -366,6 +369,20 @@ describe("a research result records no calls", () => {
         expect(text).not.toContain("Zero calls");
       }
 
+      const pair = ["compare", "--baseline", subjects[0] as string, "--candidate"];
+      pair.push(assessments[1]?.id as string);
+      const compared = await json<ComparisonReport>(project, ...pair);
+      for (const side of [compared.baseline, compared.candidate]) {
+        expect(side.execution.callsRecorded).toBe(false);
+        expect(side.execution.calls).toMatchObject({ calls: 0, billedUsd: 0 });
+        expect(message(side.run.warnings)).toEqual([NO_CALLS]);
+      }
+      const comparison = await ok(project, ...pair);
+      expect(comparison.split(MISSING)).toHaveLength(3);
+      expect(comparison).toContain(NO_CALLS);
+      expectNoUsage(comparison);
+      expect(comparison.includes("completed, origin missing;")).toBe(example === "per-case");
+
       expect(await ok(project, "import", source)).toContain("stored 0,");
       expect((await json<ProjectListing>(project, "list")).counts).toEqual(listing.counts);
       const bundle = join(project.directory(), "bundle.json");
@@ -388,7 +405,7 @@ describe("a research result records no calls", () => {
 });
 
 test("calls that another source stored under a research result's run id are still reported", async () => {
-  const { project, run } = await setUp("per-case");
+  const { project, run, assessment } = await setUp("per-case");
   const research = await json<RunReport>(project, "show", run);
   const [called, other] = research.arms.map((a) => a.armId) as [string, string];
 
@@ -423,4 +440,16 @@ test("calls that another source stored under a research result's run id are stil
     expect(text).not.toContain("origin missing");
   }
   expect(await ok(project, "show", run)).toContain(`calls ${report.calls.calls} (live`);
+
+  // Judged over the whole run: the arm that made no calls reads as it does in `show`.
+  const compared = await json<ComparisonReport>(
+    project,
+    "compare",
+    "--baseline",
+    assessment(called, "strict"),
+    "--candidate",
+    assessment(other, "strict"),
+  );
+  expect(compared.baseline.execution.callsRecorded).toBe(true);
+  expect(compared.candidate.execution.callsRecorded).toBe(true);
 });

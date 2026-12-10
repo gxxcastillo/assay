@@ -128,8 +128,10 @@ function sideLines(name: "baseline" | "candidate", side: SideReport): string[] {
       }`,
     ),
     indent(`settings     ${inline(side.settings, 240)}`),
-    indent(`execution    ${outcomesText(side.execution.outcomes)}; origin ${side.execution.origin}`),
-    indent(`             ${callsText(side.execution.calls, run.key.scheme === "native")}`),
+    indent(
+      `execution    ${outcomesText(side.execution.outcomes)}; origin ${side.execution.callsRecorded ? side.execution.origin : "missing"}`,
+    ),
+    indent(`             ${callsText(side.execution.calls, side.execution.callsRecorded)}`),
     indent(
       perCase === "unavailable"
         ? "population   unavailable: the source keeps no per-case results (a stated limit of the evidence, not an error)"
@@ -235,13 +237,13 @@ function metricLines(metrics: readonly MetricComparison[], policy: boolean): str
   });
 }
 
-function evidenceLine(link: EvidenceLink): string {
+function evidenceLine(link: EvidenceLink, callsRecorded: boolean): string {
   const evaluation =
     link.evaluation === null
       ? "not a member of the population (no evaluation)"
       : `${shortId(link.evaluation)} (${link.basis ?? "basis unknown"})`;
   return indent(
-    `${describeKey(link.key)}: ${link.outcome}, ${link.origin}${link.independent ? "" : `, REUSED (derived from ${link.derivedFrom === null ? "unknown" : shortId(link.derivedFrom)})`}; ${shortId(link.observation)}; ${evaluation}${
+    `${describeKey(link.key)}: ${link.outcome}, ${callsRecorded ? link.origin : "origin missing"}${link.independent ? "" : `, REUSED (derived from ${link.derivedFrom === null ? "unknown" : shortId(link.derivedFrom)})`}; ${shortId(link.observation)}; ${evaluation}${
       link.judgedObservation !== null && link.judgedObservation !== link.observation
         ? `; judged another version ${shortId(link.judgedObservation)}`
         : ""
@@ -250,7 +252,7 @@ function evidenceLine(link: EvidenceLink): string {
   );
 }
 
-function caseSideLines(name: string, side: CaseSide | null): string[] {
+function caseSideLines(name: string, side: CaseSide | null, callsRecorded: boolean): string[] {
   if (side === null) return [indent(`${name}: no such case`, 4)];
   const digest =
     side.digest.state === "known"
@@ -264,7 +266,7 @@ function caseSideLines(name: string, side: CaseSide | null): string[] {
       `${name}: ${side.status}; ${digest}; repetitions observed ${r.observed}, assessed ${r.assessed}, reused ${r.reused}, failed ${r.failed}`,
       4,
     ),
-    ...side.evidence.map(evidenceLine),
+    ...side.evidence.map((link) => evidenceLine(link, callsRecorded)),
   ];
 }
 
@@ -301,13 +303,14 @@ const equivalenceText = (c: CaseEntry): string =>
       ? "input changed"
       : "input equivalence unknown";
 
-function caseLines(c: CaseEntry, policy: boolean): string[] {
+function caseLines(c: CaseEntry, report: ComparisonReport): string[] {
+  const policy = report.policy !== null;
   return [
     indent(
       `${c.caseKey}  ${c.alignment}; ${equivalenceText(c)}; expectations ${c.expectations}${c.pairCoverage === null ? "" : `; pair ${c.pairCoverage}`}`,
     ),
-    ...caseSideLines("baseline", c.baseline),
-    ...caseSideLines("candidate", c.candidate),
+    ...caseSideLines("baseline", c.baseline, report.baseline.execution.callsRecorded),
+    ...caseSideLines("candidate", c.candidate, report.candidate.execution.callsRecorded),
     ...c.criteria
       .filter((x) => x.changed && !x.inapplicableOnBothSides)
       .flatMap((x) => criterionLines(x, policy)),
@@ -329,7 +332,6 @@ function casesLines(report: ComparisonReport, format: CompareFormat): string[] {
   if (report.alignment.state === "unavailable") {
     return ["CASES: none (per-case alignment is unavailable)"];
   }
-  const policy = report.policy !== null;
   const changed = report.cases.filter((c) => c.changed);
   // Two populations, named apart: every distinct case (a case on one side only counts as differing), and
   // the cases on both sides, which the alignment table counts again.
@@ -352,7 +354,7 @@ function casesLines(report: ComparisonReport, format: CompareFormat): string[] {
             2,
           ),
         ]),
-    ...shown.flatMap((c) => ["", ...caseLines(c, policy)]),
+    ...shown.flatMap((c) => ["", ...caseLines(c, report)]),
     ...(shown.length < ordered.length
       ? [
           "",

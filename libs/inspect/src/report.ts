@@ -99,7 +99,7 @@ const RESEARCH_NO_CALLS_MESSAGE = "Call counts and billed cost are unavailable f
  * source uses, so another source's warning with the same code changes nothing. The stored record
  * stays as it is.
  */
-function runNotices(
+export function runNotices(
   store: Store,
   run: RunRecord,
 ): { readonly warnings: readonly Warning[]; readonly declaresNoCalls: boolean } {
@@ -122,7 +122,7 @@ function runNotices(
  * Whether a run's calls are recorded, judged over all its trials so that every view of it agrees.
  * Another source may have stored trials with calls under a research result's run identity.
  */
-function areCallsRecorded(
+export function areCallsRecorded(
   key: RunRef["key"],
   declaresNoCalls: boolean,
   everyTrial: readonly Versioned<ObservationRecord>[],

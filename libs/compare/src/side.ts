@@ -1,4 +1,4 @@
-import { countOutcomes, originOf, summarizeCalls } from "@assay/inspect";
+import { areCallsRecorded, countOutcomes, originOf, runNotices, summarizeCalls } from "@assay/inspect";
 import { isIndependentRepetition, runIdentityKey, summarizeMembership } from "@assay/records";
 import type {
   AssessmentRecord,
@@ -293,6 +293,10 @@ export function resolveSide(
   );
   const keySpace = spaces.size === 1 ? ([...spaces][0] ?? null) : null;
 
+  const notices = run === undefined ? undefined : runNotices(store, run.record);
+  // Judged over the whole run, not the arm in scope, as every other view of the run judges it.
+  const everyTrial = spansArms ? observations : store.listObservations({ run: runRef }, readOptions);
+
   const arm =
     assessment.armId === undefined ? undefined : run?.record.arms.find((a) => a.armId === assessment.armId);
   const context: SideContext = {
@@ -326,7 +330,7 @@ export function resolveSide(
       sourceState: run?.record.sourceState ?? null,
       dataset: run?.record.dataset ?? null,
       scenarioDigestCovers: run?.record.scenarioDigestCovers ?? null,
-      warnings: run?.record.warnings ?? [],
+      warnings: notices?.warnings ?? [],
     },
     arm:
       assessment.armId === undefined
@@ -347,6 +351,7 @@ export function resolveSide(
       origin: originOf(scoped),
       outcomes: coverage.units.observed,
       calls: summarizeCalls(scoped.flatMap((o) => o.calls)),
+      callsRecorded: areCallsRecorded(assessment.run, notices?.declaresNoCalls ?? false, everyTrial),
     },
     coverage,
   };

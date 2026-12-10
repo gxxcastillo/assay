@@ -70,7 +70,7 @@ Text lists files that need attention and counts every status. `--artifacts` list
 
 Assay checks files against their digests at read time. A matching file is `referenced` or `captured`; otherwise it can be `changed`, `missing`, or `unverifiable`. A recorded deletion appears as `deleted`, with its time and reason. The trial list also reports how many outputs each trial lost (`deletedOutputs` in JSON).
 
-Calls with unknown cost are counted separately from billed cost. Research results and legacy runs contain no call evidence, so `show` and `list` display their calls, cost, and call-derived origins as missing. Research results also carry a `no_calls_recorded` warning; if another source has stored trials with calls under the same suite and run id, the run's calls, cost, and origins are displayed. In `--json`, a run with missing calls has `callsRecorded: false`, while its call totals stay numbers and its `origin` fields keep a value. `callsRecorded` covers the whole run, arms and trials included: when it is `false`, neither the call totals nor the call-derived `origin` fields are meaningful.
+Calls with unknown cost are counted separately from billed cost. Research results and legacy runs contain no call evidence, so `show`, `list` and `compare` display their calls, cost, and call-derived origins as missing. Research results also carry a `no_calls_recorded` warning; if another source has stored trials with calls under the same suite and run id, the run's calls, cost, and origins are displayed. In `--json`, a run with missing calls has `callsRecorded: false`, while its call totals stay numbers and its `origin` fields keep a value. `callsRecorded` covers the whole run, arms and trials included: when it is `false`, neither the call totals nor the call-derived `origin` fields are meaningful.
 
 ## `assay compare --baseline <assessment> --candidate <assessment>`
 
@@ -85,7 +85,7 @@ Compares two assessments and prints what can and cannot be said about the pair. 
 ### Reading the output
 
 1. **Comparability.** Start with `CLEAR`, `INCOMPLETE`, or `INCOMPARABLE` and their flags. An incomparable pair can still have useful counts. The flags explain which conclusions the evidence supports.
-2. **Both sides.** Check each assessment's resolved run version, arm, evaluator, dataset, counts, and review coverage.
+2. **Both sides.** Check each assessment's resolved run version, arm, evaluator, dataset, counts, and review coverage. Calls, cost and origin read `missing` where they are unknown, as in `show`; in JSON the side's `execution.callsRecorded` is `false`, and neither its totals nor its origins, the per-trial ones under `cases` included, mean anything.
 3. **Alignment.** Check shared and unmatched cases and their denominators. A case matched by id alone has unknown input equivalence.
 4. **Metrics.** A delta needs two computed values under one definition. For aggregate-only results the sides also need an established shared context.
 5. **Changed cases.** Read the differences and follow observation IDs with `assay show <id>`. `--cases` limits the text list.

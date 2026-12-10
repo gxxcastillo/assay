@@ -190,6 +190,11 @@ export interface SideReport {
     readonly origin: OriginSummary;
     readonly outcomes: OutcomeCounts;
     readonly calls: CallTotals;
+    /**
+     * False when the run's calls are unknown, by the rule `show` and `list` use: `calls` and `origin`
+     * then say nothing, and are not zeros.
+     */
+    readonly callsRecorded: boolean;
   };
   readonly coverage: CoverageReport;
 }

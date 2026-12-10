@@ -32,24 +32,24 @@ ARMS (2)
 SELECTED  6 trials: completed 6, failed 0, skipped 0, interrupted 0
   calls 6 (live 0, mock 6, replay 0); billed $0.0000 over 0 calls; not billed 6; unknown cost 0; outcome never recorded 0
 
-TRIALS (6)
-  A0-base / sc-01 / 0: completed; origin mock; 1 call, not billed; 1 output
-  A0-base / sc-02 / 0: completed; origin mock; 1 call, not billed; 1 output
-  A0-base / sc-03 / 0: completed; origin mock; 1 call, not billed; 1 output
-  A1-terse / sc-01 / 0: completed; origin mock; 1 call, not billed; 1 output
-  A1-terse / sc-02 / 0: completed; origin mock; 1 call, not billed; 1 output
-  A1-terse / sc-03 / 0: completed; origin mock; 1 call, not billed; 1 output
+TRIALS (6): \`assay show <observation id>\` shows one trial's evidence
+  A0-base / sc-01 / 0: completed; origin mock; 1 call, not billed; 1 output; observation:sha256:<id>
+  A0-base / sc-02 / 0: completed; origin mock; 1 call, not billed; 1 output; observation:sha256:<id>
+  A0-base / sc-03 / 0: completed; origin mock; 1 call, not billed; 1 output; observation:sha256:<id>
+  A1-terse / sc-01 / 0: completed; origin mock; 1 call, not billed; 1 output; observation:sha256:<id>
+  A1-terse / sc-02 / 0: completed; origin mock; 1 call, not billed; 1 output; observation:sha256:<id>
+  A1-terse / sc-03 / 0: completed; origin mock; 1 call, not billed; 1 output; observation:sha256:<id>
 
 FAILURES (0): trials that did not complete
   none
 
-ARTIFACTS (6, verified now against the files they point at): referenced 6
-  referenced   A0-base/sc-01.0.txt (outputs/A0-base/sc-01.0.txt, 53 bytes) artifact:sha256:<id>
-  referenced   A0-base/sc-02.0.txt (outputs/A0-base/sc-02.0.txt, 53 bytes) artifact:sha256:<id>
-  referenced   A0-base/sc-03.0.txt (outputs/A0-base/sc-03.0.txt, 53 bytes) artifact:sha256:<id>
-  referenced   A1-terse/sc-01.0.txt (outputs/A1-terse/sc-01.0.txt, 54 bytes) artifact:sha256:<id>
-  referenced   A1-terse/sc-02.0.txt (outputs/A1-terse/sc-02.0.txt, 54 bytes) artifact:sha256:<id>
-  referenced   A1-terse/sc-03.0.txt (outputs/A1-terse/sc-03.0.txt, 54 bytes) artifact:sha256:<id>
+TRIAL ARTIFACTS (6, verified now against the files they point at): referenced 6
+  referenced   A0-base/sc-01.0.txt (outputs/A0-base/sc-01.0.txt, 53 bytes) artifact:sha256:<id>  [arm A0-base, case sc-01, repetition 0; observation:sha256:<id>]
+  referenced   A0-base/sc-02.0.txt (outputs/A0-base/sc-02.0.txt, 53 bytes) artifact:sha256:<id>  [arm A0-base, case sc-02, repetition 0; observation:sha256:<id>]
+  referenced   A0-base/sc-03.0.txt (outputs/A0-base/sc-03.0.txt, 53 bytes) artifact:sha256:<id>  [arm A0-base, case sc-03, repetition 0; observation:sha256:<id>]
+  referenced   A1-terse/sc-01.0.txt (outputs/A1-terse/sc-01.0.txt, 54 bytes) artifact:sha256:<id>  [arm A1-terse, case sc-01, repetition 0; observation:sha256:<id>]
+  referenced   A1-terse/sc-02.0.txt (outputs/A1-terse/sc-02.0.txt, 54 bytes) artifact:sha256:<id>  [arm A1-terse, case sc-02, repetition 0; observation:sha256:<id>]
+  referenced   A1-terse/sc-03.0.txt (outputs/A1-terse/sc-03.0.txt, 54 bytes) artifact:sha256:<id>  [arm A1-terse, case sc-03, repetition 0; observation:sha256:<id>]
 
 ASSESSMENTS (2)
   original · arm A0-base · assessment:sha256:<id>
@@ -62,6 +62,7 @@ ASSESSMENTS (2)
     members 3: original 3, amended 0, carried forward 0; unassessed 0
     supersedes: nothing (an original population)
     metrics: gates_passed=11, gates_total=12, pending_review=3, pass_rate=0.9167
+  (\`assay show <assessment id>\` shows the evidence behind one)
 
 CONFLICTS: none
 "

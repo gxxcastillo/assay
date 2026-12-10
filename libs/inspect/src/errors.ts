@@ -25,8 +25,8 @@ export class UnknownArmError extends Error {
 
 /** Nothing the project holds matches what was asked for. */
 export class SubjectNotFoundError extends Error {
-  constructor(text: string) {
-    super(`nothing matches ${JSON.stringify(text)}: give a run id or key, or a run or assessment record id`);
+  constructor(text: string, accepted = "a run id or key, or a run or assessment record id") {
+    super(`nothing matches ${JSON.stringify(text)}: give ${accepted}`);
     this.name = "SubjectNotFoundError";
   }
 }

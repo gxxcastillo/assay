@@ -429,7 +429,7 @@ describe("show with no argument: the project's data controls", () => {
 
     const flagged = await project.cli(["show", "--members"]);
     expect(flagged.code).toBe(2);
-    expect(flagged.stderr).toContain("apply to a run or assessment");
+    expect(flagged.stderr).toContain("apply to a run, assessment or observation");
   });
 });
 

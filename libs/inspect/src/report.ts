@@ -6,7 +6,6 @@ import {
   summarizeMembership,
 } from "@assay/records";
 import type {
-  ArtifactRecord,
   AssessmentRecord,
   Json,
   ObservationRecord,
@@ -15,20 +14,30 @@ import type {
   SourceRecord,
 } from "@assay/records";
 import type { RunRef, Selection, Store, StoredEntry, Versioned } from "@assay/store";
-import { artifactState, deletedCopies } from "./artifact";
+import { deletedCopies } from "./artifact";
 import { countLineage, countOutcomes, originOf, summarizeCalls } from "./calls";
 import { describeIdentity } from "./describe";
 import { RunNotFoundError, SubjectNotFoundError, UnknownArmError } from "./errors";
+import {
+  assessmentContext,
+  judgedObservations,
+  linkedFiles,
+  runVersionWith,
+  sharedRunFileIds,
+  sharedRunFiles,
+  trialOf,
+  trialOutputs,
+} from "./evidence";
 import type {
   ArmReport,
-  ArtifactEntry,
-  ArtifactsReport,
   AssessmentDetail,
+  AssessmentEvidenceReport,
   AssessmentListing,
   AssessmentReport,
   ConflictReport,
   EvaluatorReport,
   NonCompletion,
+  ObservationReport,
   ProjectListing,
   RunListing,
   RunReport,
@@ -39,16 +48,6 @@ import type {
 // The read side: everything `list` and `show` print, built from a store and (for artifacts) the
 // files the evidence points at. Nothing here writes. Every store read refuses while the project is
 // restricted, so a restricted project's evidence cannot come out of this module either.
-
-const AVAILABILITY_ORDER = [
-  "captured",
-  "referenced",
-  "changed",
-  "missing",
-  "unverifiable",
-  "deleted",
-  "not_checked",
-] as const;
 
 function evaluatorReport(evaluator: AssessmentRecord["evaluator"]): EvaluatorReport {
   return {
@@ -87,8 +86,15 @@ function assessmentReport(store: Store, entry: Versioned<AssessmentRecord>): Ass
   };
 }
 
-/** Both (or all) stored versions of an identity, with the evidence fields in which they differ. */
-function conflictOf(store: Store, entry: Versioned): ConflictReport {
+/**
+ * Both (or all) stored versions of an identity, with the evidence fields in which they differ. `shown`
+ * marks the versions a report shows, when that is not just the one `entry` holds.
+ */
+function conflictOf(
+  store: Store,
+  entry: Versioned,
+  shown: ReadonlySet<RecordId> = new Set([entry.id]),
+): ConflictReport {
   const contents = entry.versions.map((version) => {
     const stored = store.getVersion(version.id);
     return { version, content: stored === undefined ? {} : evidenceContent(stored.record) };
@@ -105,7 +111,7 @@ function conflictOf(store: Store, entry: Versioned): ConflictReport {
     versions: contents.map(({ version, content }) => ({
       id: version.id,
       storedAt: version.storedAt,
-      selected: version.id === entry.id,
+      selected: shown.has(version.id),
       fields: Object.fromEntries(differs.map((field) => [field, (content[field] ?? null) as Json])),
     })),
   };
@@ -175,7 +181,8 @@ export async function inspectRun(
       lineage: countLineage([]),
       trials: [],
       failures: [],
-      artifacts: await artifactsOf(store, [], [], false),
+      artifacts: await trialOutputs(store, [], [], false),
+      sharedArtifacts: await sharedRunFiles(store, summary.ref, [], [], [], false),
       assessments: [],
       conflicts: [],
       locations: [],
@@ -224,10 +231,15 @@ export async function inspectRun(
   const locations = runEntry?.locations ?? [];
   const assessments = store.listAssessments({ run: ref, ...(armId === null ? {} : { armId }) });
   const evaluations = store.listEvaluations({ run: ref, ...(armId === null ? {} : { armId }) });
-  const conflicting = conflictingEntries(store, evidence, selected, assessments, evaluations);
+  // Every arm's trials, so that under an arm filter another arm's output is not taken for a shared file.
+  const sources = run.source === undefined ? [] : [run.source];
+  const shared = sharedRunFileIds(store, ref, sources, everyTrial);
+  const conflicting = conflictingEntries(store, evidence, selected, shared, assessments, evaluations);
   const conflicts = conflicting.map((entry) => conflictOf(store, entry));
 
-  const artifacts = await artifactsOf(store, selected, locations, options.verify ?? true);
+  const verify = options.verify ?? true;
+  const artifacts = await trialOutputs(store, selected, locations, verify);
+  const sharedArtifacts = await sharedRunFiles(store, ref, sources, everyTrial, locations, verify);
   const deletedHere = deletedCopies(store);
 
   let source: SourceReport | null = null;
@@ -287,6 +299,7 @@ export async function inspectRun(
     }),
     failures,
     artifacts,
+    sharedArtifacts,
     assessments: assessments.map((a) => assessmentReport(store, a)),
     conflicts,
     locations,
@@ -296,13 +309,14 @@ export async function inspectRun(
 
 /**
  * The entries of a run with more than one stored version: the run, its trials, assessments and
- * evaluations, the artifact records its trials point at, and its source. One computation, so `show`
+ * evaluations, the artifact records its trials point at, its shared files, and its source. One computation, so `show`
  * and `list` count the same conflicts.
  */
 function conflictingEntries(
   store: Store,
   evidence: Versioned<RunRecord>,
   observations: readonly Versioned<ObservationRecord>[],
+  sharedFiles: readonly RecordId<"artifact">[],
   assessments: readonly Versioned[],
   evaluations: readonly Versioned[],
 ): Versioned[] {
@@ -316,6 +330,7 @@ function conflictingEntries(
       if (store.getVersion(output.artifact)?.record.kind === "artifact") referenced(output.artifact);
     }
   }
+  for (const id of sharedFiles) referenced(id);
   const sourceId = evidence.record.source;
   if (sourceId !== undefined && store.getVersion(sourceId)?.record.kind === "source") referenced(sourceId);
 
@@ -325,51 +340,6 @@ function conflictingEntries(
     seen.add(entry.identity);
     return true;
   });
-}
-
-async function artifactsOf(
-  store: Store,
-  observations: readonly Versioned<ObservationRecord>[],
-  roots: readonly string[],
-  verify: boolean,
-): Promise<ArtifactsReport> {
-  const counts = Object.fromEntries(AVAILABILITY_ORDER.map((state) => [state, 0])) as Record<
-    (typeof AVAILABILITY_ORDER)[number],
-    number
-  >;
-  const entries: ArtifactEntry[] = [];
-  const deleted = deletedCopies(store);
-  for (const observation of observations) {
-    for (const output of observation.record.outputs) {
-      const stored = store.getVersion(output.artifact);
-      const record = stored?.record;
-      if (stored === undefined || record?.kind !== "artifact") continue;
-      const state = await artifactState(
-        store,
-        output.artifact,
-        record as ArtifactRecord,
-        roots,
-        deleted,
-        verify,
-      );
-      const availability = state.availability;
-      counts[availability] += 1;
-      entries.push({
-        id: output.artifact,
-        scope: record.scope,
-        name: record.name,
-        locator: record.locator,
-        size: record.size,
-        contentDigest: record.contentDigest,
-        custody: record.custody,
-        observation: observation.identity,
-        role: output.role,
-        availability,
-        reason: state.reason,
-      });
-    }
-  }
-  return { verified: verify, total: entries.length, counts, entries };
 }
 
 /** One assessment (a population of evaluations), with the warnings of the run its results come from. */
@@ -388,6 +358,90 @@ export function inspectAssessment(store: Store, id: RecordId<"assessment">): Ass
     run: run?.evidence === undefined ? null : { id: run.evidence.id, warnings: runWarnings },
     warnings: runWarnings,
     conflicts: entry.conflict ? [conflictOf(store, entry)] : [],
+  };
+}
+
+export interface InspectEvidenceOptions {
+  /** Verify artifacts against the files they point at (default true). */
+  readonly verify?: boolean;
+}
+
+/**
+ * An assessment with its evidence: the outputs of the exact trial versions its members' evaluations
+ * judged (never another version of the same trial), the shared files of the run it came from, and
+ * anything else the operation that made it recorded reading.
+ */
+export async function inspectAssessmentEvidence(
+  store: Store,
+  id: RecordId<"assessment">,
+  options: InspectEvidenceOptions = {},
+): Promise<AssessmentEvidenceReport> {
+  store.requireAccess("inspect");
+  const detail = inspectAssessment(store, id);
+  const entry = store.getVersion(id) as StoredEntry<AssessmentRecord>;
+  const ref: RunRef = { suite: entry.record.suite, key: entry.record.run };
+  const verify = options.verify ?? true;
+  const judged = judgedObservations(store, entry.record);
+  const context = assessmentContext(store, ref, entry, judged);
+
+  const artifacts = await trialOutputs(store, judged, context.locations, verify);
+  const sharedArtifacts = await sharedRunFiles(
+    store,
+    ref,
+    context.sources,
+    judged,
+    context.locations,
+    verify,
+  );
+  const listed = new Set([...artifacts.entries, ...sharedArtifacts.entries].map((e) => e.id));
+  const roots = [...new Set([...context.locations, ...judged.flatMap((o) => o.locations)])];
+  const linkedArtifacts = await linkedFiles(store, entry, listed, roots, verify);
+  return { ...detail, artifacts, sharedArtifacts, linkedArtifacts };
+}
+
+/** One stored version of a trial, as named, with its own outputs. */
+export async function inspectObservation(
+  store: Store,
+  id: RecordId<"observation">,
+  options: InspectEvidenceOptions = {},
+): Promise<ObservationReport> {
+  store.requireAccess("inspect");
+  const stored = store.getVersion(id);
+  if (stored === undefined || stored.record.kind !== "observation") {
+    throw new SubjectNotFoundError(id, "a stored observation record id");
+  }
+  const entry = stored as StoredEntry<ObservationRecord>;
+  const observation = entry.record;
+  const ref: RunRef = {
+    suite: observation.suite,
+    key: { scheme: observation.key.scheme, runId: observation.key.runId },
+  };
+  const run = runVersionWith(store, ref, entry);
+  const warnings = run?.record.warnings ?? [];
+  const artifacts = await trialOutputs(store, [entry], run?.locations ?? [], options.verify ?? true);
+
+  // The exact versions shown: this trial version and the file versions it lists.
+  const files = artifacts.entries.flatMap((file) => store.getVersion(file.id) ?? []);
+  const versions = [entry, ...files];
+  const shown = new Set(versions.map((e) => e.id));
+  const conflicting = new Map(versions.filter((e) => e.conflict).map((e) => [e.identity, e] as const));
+
+  return {
+    kind: "observation",
+    project: store.project,
+    id: entry.id,
+    identity: entry.identity,
+    suite: observation.suite,
+    key: observation.key,
+    ...trialOf(observation.key),
+    outcome: observation.outcome,
+    error: observation.error ?? null,
+    run: run === undefined ? null : { id: run.id, key: run.record.key, warnings },
+    warnings,
+    conflict: entry.conflict,
+    versions: entry.versions.length,
+    artifacts,
+    conflicts: [...conflicting.values()].map((e) => conflictOf(store, e, shown)),
   };
 }
 
@@ -432,10 +486,12 @@ export function listProject(store: Store): ProjectListing {
     const records = trials.map((t) => t.record);
     const assessments = summary.evidence === undefined ? [] : store.listAssessments({ run: ref });
     const evaluations = summary.evidence === undefined ? [] : store.listEvaluations({ run: ref });
+    const source = run?.source;
+    const shared = sharedRunFileIds(store, ref, source === undefined ? [] : [source], trials);
     const conflicts =
       summary.evidence === undefined
         ? 0
-        : conflictingEntries(store, summary.evidence, trials, assessments, evaluations).length;
+        : conflictingEntries(store, summary.evidence, trials, shared, assessments, evaluations).length;
     const warnings = run?.warnings ?? [];
     warningsByRun.set(summary.identity, warnings);
     return {

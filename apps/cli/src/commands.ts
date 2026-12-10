@@ -6,9 +6,12 @@ import {
   emptyControls,
   emptyListing,
   inspectAssessment,
+  inspectAssessmentEvidence,
+  inspectObservation,
   inspectRun,
   listProject,
   projectControls,
+  resolveEvidenceSubject,
   resolveSubject,
   summarizeImport,
 } from "@assay/inspect";
@@ -18,7 +21,7 @@ import type { Selection, Store } from "@assay/store";
 import { CliError, EXIT, errorEnvelope } from "./errors";
 import { DEFAULT_CASES, formatComparison } from "./format-compare";
 import { controlsLines } from "./format-data";
-import { formatAssessment, formatImport, formatListing, formatRun } from "./format";
+import { formatAssessment, formatImport, formatListing, formatObservation, formatRun } from "./format";
 import { formatRescore } from "./format-rescore";
 import { formatDelegatedRun } from "./format-run";
 import type { RunView } from "./format-run";
@@ -117,6 +120,26 @@ export async function listCommand(io: Io, options: Options): Promise<number> {
   }
 }
 
+/** The flags `show` takes for each kind of subject, besides the global ones. */
+const SHOW_FLAGS = {
+  run: ["arm", "trials", "members", "artifacts"],
+  assessment: ["members", "artifacts"],
+  observation: ["artifacts"],
+} as const;
+
+function refuseInapplicable(options: Options, kind: keyof typeof SHOW_FLAGS): void {
+  const given = SHOW_FLAGS.run.filter((flag) => (flag === "arm" ? options.arm !== undefined : options[flag]));
+  const valid: readonly string[] = SHOW_FLAGS[kind];
+  const refused = given.filter((flag) => !valid.includes(flag));
+  if (refused.length === 0) return;
+  const named = (flags: readonly string[]) => flags.map((flag) => `--${flag}`).join(", ");
+  throw new CliError(
+    EXIT.usage,
+    `${named(refused)} ${refused.length === 1 ? "does" : "do"} not apply to an ${kind}`,
+    `\`show\` of an ${kind} takes ${named(valid)}`,
+  );
+}
+
 export async function showCommand(io: Io, options: Options, what: string): Promise<number> {
   const ctx = context(io, options);
   const store = openExisting(ctx);
@@ -128,17 +151,18 @@ export async function showCommand(io: Io, options: Options, what: string): Promi
     );
   }
   try {
-    const subject = resolveSubject(store, what);
+    const subject = resolveEvidenceSubject(store, what);
+    refuseInapplicable(options, subject.kind);
     if (subject.kind === "assessment") {
-      if (options.arm !== undefined) {
-        throw new CliError(
-          EXIT.usage,
-          "--arm selects an arm of a run; an assessment already belongs to one arm",
-        );
-      }
-      const detail = inspectAssessment(store, subject.id);
+      const detail = await inspectAssessmentEvidence(store, subject.id);
       if (options.json) printJson(io, detail);
-      else io.stdout(formatAssessment(detail, { members: options.members }));
+      else io.stdout(formatAssessment(detail, options));
+      return 0;
+    }
+    if (subject.kind === "observation") {
+      const detail = await inspectObservation(store, subject.id);
+      if (options.json) printJson(io, detail);
+      else io.stdout(formatObservation(detail, options));
       return 0;
     }
     const report = await inspectRun(store, subject.ref, {

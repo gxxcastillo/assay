@@ -99,7 +99,8 @@ export interface TrialEntry {
   readonly derivedFrom: { readonly id: RecordId<"observation">; readonly key: ObservationKey | null } | null;
 }
 
-export interface ArtifactEntry {
+/** One file of the evidence, as its artifact record names it, with what verifying it found. */
+export interface EvidenceFile {
   readonly id: RecordId<"artifact">;
   readonly scope: string;
   readonly name: string;
@@ -107,23 +108,52 @@ export interface ArtifactEntry {
   readonly size: number;
   readonly contentDigest: string;
   readonly custody: "captured" | "referenced";
-  /** The trial that holds it as an output, and the role it plays. */
-  readonly observation: string;
-  readonly role: string;
   /**
    * The result of verifying now; `deleted` when the user deleted Assay's own copy (recorded in the
    * store, so shown whether or not verification ran); `not_checked` when verification was switched off.
    */
   readonly availability: ArtifactAvailability | "not_checked";
   readonly reason: string | null;
+  /** Whether the file is not there to read as recorded: changed, missing, unverifiable or deleted. */
+  readonly attention: boolean;
 }
 
-export interface ArtifactsReport {
+/** An output of one trial. */
+export interface ArtifactEntry extends EvidenceFile {
+  readonly evidence: "trial_output";
+  /** The identity of the trial that holds it as an output, the same string assessment members use. */
+  readonly observation: string;
+  /** The exact stored version of that trial whose output it is. */
+  readonly observationId: RecordId<"observation">;
+  /** The trial's arm; null for a legacy source, which records none. */
+  readonly armId: string | null;
+  /** The scenario id, or a legacy source's case key. */
+  readonly caseId: string;
+  readonly repetition: number | null;
+  readonly role: string;
+}
+
+/** A file the run's source declares for the run as a whole. It belongs to no trial, arm or score. */
+export interface SharedArtifactEntry extends EvidenceFile {
+  readonly evidence: "shared_run";
+}
+
+/** A file the operation that made an assessment recorded reading, and not listed as anything else. */
+export interface LinkedArtifactEntry extends EvidenceFile {
+  readonly evidence: "assessment_linked";
+}
+
+export interface FileReport<E extends EvidenceFile> {
   readonly verified: boolean;
   readonly total: number;
   readonly counts: Readonly<Record<ArtifactAvailability | "not_checked", number>>;
-  readonly entries: readonly ArtifactEntry[];
+  /** How many entries have `attention` set. */
+  readonly attention: number;
+  readonly entries: readonly E[];
 }
+
+/** Trial outputs. */
+export type ArtifactsReport = FileReport<ArtifactEntry>;
 
 export interface EvaluatorReport {
   readonly id: string;
@@ -155,7 +185,10 @@ export interface AssessmentReport {
 export interface ConflictVersion {
   readonly id: RecordId;
   readonly storedAt: string;
-  /** Whether this is the version reads use (the first stored unless another was selected). */
+  /**
+   * In a run report, whether this is the version reads use (the first stored unless another was
+   * selected). In an assessment or observation report, whether it is a version that report shows.
+   */
   readonly selected: boolean;
   /** The evidence fields in which the versions differ, with this version's values. */
   readonly fields: Readonly<Record<string, Json>>;
@@ -220,7 +253,10 @@ export interface RunReport {
   /** Every selected trial with its identity, in the order stored. */
   readonly trials: readonly TrialEntry[];
   readonly failures: readonly NonCompletion[];
+  /** The outputs of the selected trials. */
   readonly artifacts: ArtifactsReport;
+  /** The run's own files, the same whichever arm is selected. */
+  readonly sharedArtifacts: FileReport<SharedArtifactEntry>;
   readonly assessments: readonly AssessmentReport[];
   readonly conflicts: readonly ConflictReport[];
   /** Every physical place the run was read from, in the order first seen. */
@@ -235,6 +271,42 @@ export interface AssessmentDetail {
   /** The run the population belongs to, when its record is stored. */
   readonly run: { readonly id: RecordId<"run">; readonly warnings: readonly Warning[] } | null;
   readonly warnings: readonly Warning[];
+  readonly conflicts: readonly ConflictReport[];
+}
+
+/** An assessment with the evidence behind it. */
+export interface AssessmentEvidenceReport extends AssessmentDetail {
+  /** The outputs of the exact trial versions its members' evaluations judged. */
+  readonly artifacts: ArtifactsReport;
+  /** The files of the run the population came from, as a whole. */
+  readonly sharedArtifacts: FileReport<SharedArtifactEntry>;
+  readonly linkedArtifacts: FileReport<LinkedArtifactEntry>;
+}
+
+/** One stored version of one trial, with its own outputs. */
+export interface ObservationReport {
+  readonly kind: "observation";
+  readonly project: string;
+  readonly id: RecordId<"observation">;
+  readonly identity: string;
+  readonly suite: string;
+  readonly key: ObservationKey;
+  readonly armId: string | null;
+  readonly caseId: string;
+  readonly repetition: number | null;
+  readonly outcome: "completed" | "failed" | "skipped" | "interrupted";
+  readonly error: string | null;
+  /** The run version this trial version came with, when the run's record is stored. */
+  readonly run: {
+    readonly id: RecordId<"run">;
+    readonly key: RunKey;
+    readonly warnings: readonly Warning[];
+  } | null;
+  readonly warnings: readonly Warning[];
+  /** Whether more than one version of this trial is stored. */
+  readonly conflict: boolean;
+  readonly versions: number;
+  readonly artifacts: ArtifactsReport;
   readonly conflicts: readonly ConflictReport[];
 }
 

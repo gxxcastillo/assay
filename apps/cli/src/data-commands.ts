@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { exportEvidence, requireExportAccess } from "@assay/export";
 import type { ExportDestination, ExportSelection } from "@assay/export";
-import { emptyControls, projectControls, resolveSubject } from "@assay/inspect";
+import { emptyControls, projectControls, resolveSubject, storedObservationIds } from "@assay/inspect";
 import type { ProjectControls } from "@assay/inspect";
 import type { RecordId } from "@assay/records";
 import { StoreNeedsUpgradeError, readOlderStoreControls } from "@assay/store";
@@ -57,16 +57,6 @@ function storedArtifacts(store: Store): RecordId<"artifact">[] {
     }
   }
   return [...ids].sort();
-}
-
-function storedObservations(store: Store): RecordId<"observation">[] {
-  const ids: RecordId<"observation">[] = [];
-  for (const summary of store.listRuns()) {
-    for (const observation of store.listObservations({ run: summary.ref })) {
-      for (const version of observation.versions) ids.push(version.id as RecordId<"observation">);
-    }
-  }
-  return ids.sort();
 }
 
 /** Resolves a record id or a unique prefix of one among `candidates`; names the problem when it cannot. */
@@ -127,7 +117,7 @@ function selectionOf(store: Store, options: DataOptions): ExportSelection {
     return subject.id;
   });
   const observations = options.observations.map((text) =>
-    resolvePrefix("observation", text, () => storedObservations(store), "--observation"),
+    resolvePrefix("observation", text, () => storedObservationIds(store), "--observation"),
   );
   return {
     ...(options.all ? { all: true } : {}),

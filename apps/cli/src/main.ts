@@ -23,8 +23,12 @@ const USAGE = `assay: record and inspect evaluation evidence
 usage:
   assay import <source-name-or-path>   read a source through the project's adapter and store it
   assay list                           sources, runs, and assessments in the project
-  assay show [<run-or-assessment>]     one run (or assessment) in full; with no argument, the
+  assay show [<id>]                    the evidence of a run, an assessment or one trial's
+                                       observation, its files verified now; with no argument, the
                                        project's data controls (restriction, hosted opt-in, copies)
+                                       show <run> [--arm <id>] [--trials] [--members] [--artifacts]
+                                       show <assessment> [--members] [--artifacts]
+                                       show <observation> [--artifacts]
   assay compare --baseline <assessment> --candidate <assessment>
                                        compare two assessments, with flags and no labels
   assay rescore <assessment> --label <text> --evaluator <id[@revision]>
@@ -50,9 +54,9 @@ options:
   --store <path>    store file (default: $ASSAY_STORE, else the private per-user location)
   --json            machine-readable output
   --arm <id>        show: only this arm of a run
-  --artifacts       show: list every artifact, not only the ones that are not available
-  --members         show: list the members of each assessment
-  --trials          show: list every trial with its identity
+  --artifacts       show: list every file in scope, not only the ones that need attention
+  --members         show: list the members of a run's assessments, or of the assessment
+  --trials          show: list every trial of a run with its identity and observation id
   --baseline <id>   compare: the baseline assessment (a record id or a unique prefix)
   --candidate <id>  compare: the candidate assessment
   --select <id>     compare: read this stored version of a run or an observation instead of the
@@ -121,7 +125,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
 const ARGUMENTS: Readonly<Record<string, { min: number; max: number; usage: string }>> = {
   import: { min: 1, max: 1, usage: "assay import <source-name-or-path>" },
   list: { min: 0, max: 0, usage: "assay list" },
-  show: { min: 0, max: 1, usage: "assay show [<run-or-assessment>]" },
+  show: { min: 0, max: 1, usage: "assay show [<run-or-assessment-or-observation>]" },
   export: {
     min: 0,
     max: 0,
@@ -274,7 +278,7 @@ async function run(argv: readonly string[], io: Io): Promise<number> {
         if (options.arm !== undefined || options.artifacts || options.members || options.trials) {
           throw new CliError(
             EXIT.usage,
-            "--arm, --artifacts, --members, and --trials apply to a run or assessment; with no argument, show prints the project's data controls",
+            "--arm, --artifacts, --members, and --trials apply to a run, assessment or observation; with no argument, show prints the project's data controls",
             `usage: ${shape.usage}`,
           );
         }

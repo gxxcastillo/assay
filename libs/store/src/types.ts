@@ -1,5 +1,6 @@
 import type {
   AnyRecord,
+  ArtifactRecord,
   AssessmentRecord,
   EvaluationRecord,
   ObservationRecord,
@@ -213,7 +214,7 @@ export interface KindCounts {
 }
 
 export interface ObservationQuery {
-  readonly run: RunRef;
+  readonly run?: RunRef;
   readonly armId?: string;
 }
 
@@ -263,7 +264,10 @@ export interface Store {
   listSources(options?: ListOptions): Versioned<SourceRecord>[];
   /** Runs with stored evidence in the order first stored, then runs known only by an active status. */
   listRuns(options?: ListOptions): RunSummary[];
-  /** One run's observations; give `armId` to resolve one arm. */
+  /**
+   * One run's observations; give `armId` to resolve one arm. Without `run`, every observation of the
+   * project, including those whose run record is not stored.
+   */
   listObservations(query: ObservationQuery, options?: ListOptions): Versioned<ObservationRecord>[];
   listEvaluations(query?: EvaluationQuery, options?: ListOptions): Versioned<EvaluationRecord>[];
   listAssessments(query?: AssessmentQuery, options?: ListOptions): Versioned<AssessmentRecord>[];
@@ -275,6 +279,12 @@ export interface Store {
   getRun(ref: RunRef, options?: ListOptions): RunSummary | undefined;
   runStatus(ref: RunRef): RunStatus | undefined;
 
+  /**
+   * Every artifact version that a source version has brought, in the order stored, whether or not an
+   * observation names it. A source is outside a record's content digest, so one artifact version can
+   * have come with several sources and is listed under each, not only the first it was stored with.
+   */
+  listArtifactsFrom(source: RecordId<"source">): Versioned<ArtifactRecord>[];
   /** The exact references of a version, in both directions. */
   relations(id: RecordId): Relations;
   /** The run an observation, evaluation, or assessment version belongs to, when its record is stored. */

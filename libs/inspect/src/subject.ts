@@ -11,6 +11,11 @@ export type Subject =
     }
   | { readonly kind: "assessment"; readonly id: RecordId<"assessment"> };
 
+/** What evidence can be reported on: a `Subject`, or one stored version of an observation. */
+export type EvidenceSubject =
+  Subject | { readonly kind: "observation"; readonly id: RecordId<"observation"> };
+
+const OBSERVATION_ID_PREFIX = /^observation:sha256:[0-9a-f]{4,64}$/;
 const RECORD_ID_PREFIX = /^(run|assessment):sha256:[0-9a-f]{4,64}$/;
 const SCHEME_PREFIX = /^(native|legacy):(.+)$/s;
 
@@ -72,4 +77,33 @@ export function resolveSubject(store: Store, text: string): Subject {
     );
   }
   throw new SubjectNotFoundError(wanted);
+}
+
+/** Every stored version of every observation, with or without a stored run record, sorted. */
+export function storedObservationIds(store: Store): RecordId<"observation">[] {
+  return store
+    .listObservations({})
+    .flatMap((observation) => observation.versions.map((v) => v.id as RecordId<"observation">))
+    .sort();
+}
+
+/**
+ * `resolveSubject`, and also an observation record id or a unique prefix of one, which names that
+ * exact stored version. Commands that act on a run or an assessment only keep using `resolveSubject`.
+ */
+export function resolveEvidenceSubject(store: Store, text: string): EvidenceSubject {
+  const wanted = text.trim();
+  if (OBSERVATION_ID_PREFIX.test(wanted)) {
+    const found = storedObservationIds(store).filter((id) => id.startsWith(wanted));
+    const only = found.length === 1 ? found[0] : found.find((id) => id === wanted);
+    if (only !== undefined) return { kind: "observation", id: only };
+    if (found.length > 1) throw new AmbiguousSubjectError(wanted, found);
+  } else {
+    try {
+      return resolveSubject(store, wanted);
+    } catch (error) {
+      if (!(error instanceof SubjectNotFoundError)) throw error;
+    }
+  }
+  throw new SubjectNotFoundError(wanted, "a run id or key, or a run, assessment or observation record id");
 }

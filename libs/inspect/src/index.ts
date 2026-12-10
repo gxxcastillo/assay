@@ -9,29 +9,42 @@ export { countLineage, countOutcomes, originOf, summarizeCalls } from "./calls";
 export { describeIdentity, describeKey } from "./describe";
 export { AmbiguousSubjectError, RunNotFoundError, SubjectNotFoundError, UnknownArmError } from "./errors";
 export { summarizeImport } from "./import-summary";
-export { emptyListing, inspectAssessment, inspectRun, listProject } from "./report";
-export type { InspectRunOptions } from "./report";
-export { resolveSubject } from "./subject";
-export type { Subject } from "./subject";
+export {
+  emptyListing,
+  inspectAssessment,
+  inspectAssessmentEvidence,
+  inspectObservation,
+  inspectRun,
+  listProject,
+} from "./report";
+export type { InspectEvidenceOptions, InspectRunOptions } from "./report";
+export { resolveEvidenceSubject, resolveSubject, storedObservationIds } from "./subject";
+export type { EvidenceSubject, Subject } from "./subject";
 export type {
   ArmReport,
   ArtifactEntry,
   ArtifactsReport,
   AssessmentDetail,
+  AssessmentEvidenceReport,
   AssessmentListing,
   AssessmentReport,
   CallTotals,
   ConflictReport,
   ConflictVersion,
   EvaluatorReport,
+  EvidenceFile,
+  FileReport,
   ImportSummary,
   LineageCounts,
+  LinkedArtifactEntry,
   NonCompletion,
+  ObservationReport,
   OriginSummary,
   OutcomeCounts,
   ProjectListing,
   RunListing,
   RunReport,
+  SharedArtifactEntry,
   SourceListing,
   SourceReport,
   TrialEntry,

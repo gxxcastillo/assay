@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { canonicalJson } from "@assay/records";
 import type { ArtifactRecord } from "@assay/records";
 import { ProjectRestrictedError } from "@assay/store";
-import type { Store } from "@assay/store";
+import type { RunRef, Store } from "@assay/store";
 import {
   capturedTransform,
   importFromAdapter,
@@ -29,13 +29,13 @@ async function capturedRun(store: Store) {
   return { built, ref };
 }
 
-const artifactsOf = (store: Store, ref: Parameters<Store["listObservations"]>[0]["run"]) =>
+const artifactsOf = (store: Store, ref: RunRef) =>
   store
     .listObservations({ run: ref })
     .flatMap((o) => o.record.outputs.map((out) => ({ trial: o.identity, id: out.artifact })));
 
 /** Every stored version of every record of the run, as the exact text stored. */
-function recordsOf(store: Store, ref: Parameters<Store["listObservations"]>[0]["run"]): string[] {
+function recordsOf(store: Store, ref: RunRef): string[] {
   const entries = [
     ...store.listObservations({ run: ref }),
     ...store.listEvaluations({ run: ref }),

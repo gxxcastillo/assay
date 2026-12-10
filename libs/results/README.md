@@ -8,7 +8,7 @@ Three parties, and only the middle one is here:
 - The **library** reads, checks and maps it. It names no project and has no per-project branch.
 - The **adapter** (the project's) says what it accepts (a `ResultsDeclaration`), recognizes the source among its other sources, and owns its comparison policy.
 
-Two invented examples are in [examples](examples): `per-case` (two arms over the same questions, each scored by two rules) and `aggregate-only` (totals for three predictors over one population), with the declarations an adapter would pass for them in [examples/declarations.ts](examples/declarations.ts).
+Two invented examples are in [examples](examples): `per-case` (two arms over the same questions, each scored by two rules) and `aggregate-only` (totals for three predictors over one population), with the declarations an adapter would pass for them in [examples/declarations.ts](examples/declarations.ts). [examples/adapter.ts](examples/adapter.ts) is an adapter over them for `assay import`.
 
 ## Using it in an adapter
 
@@ -111,7 +111,7 @@ JSON Lines, one line per arm and case:
 - `caseId` is a name, the same in every arm that ran the case: it is what pairs cases across arms.
 - `outcome` is `completed`, `failed`, `skipped` or `interrupted`. A failed case has an `errorCode` (a name); a completed one has none; only a completed one has verdicts.
 - `scenarioDigest` and `expectationDigest` are Known digests; the reason for a missing one is a name.
-- `evidence` (optional) names listed artifacts that hold the case's saved evidence. They become the observation's outputs, which is how `assay show` lists and verifies them: a listed file no case names is stored but not shown.
+- `evidence` (optional) names listed artifacts that hold the case's saved evidence. They become the observation's outputs, which `assay show` lists and verifies as that trial's evidence. A listed file no case names, and the manifest, are shown as shared files of the run: with the run and its assessments, not with a trial.
 - A criterion state is `passed`, `failed`, `not_evaluated`, `inapplicable` or `error`. `not_evaluated` means waiting for a judgment and counts as pending review; use `inapplicable` where there is nothing to judge.
 - There is no field for message text, quotations or other values. Model readings reused across cases are recorded in a referenced file keyed by case, not as calls.
 

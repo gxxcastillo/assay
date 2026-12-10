@@ -571,7 +571,10 @@ class SqliteStore implements Store {
   listObservations(query: ObservationQuery, options: ListOptions = {}): Versioned<ObservationRecord>[] {
     return this.read(() => {
       return this.versioned<ObservationRecord>(
-        this.rowsOf("observation", { run_identity: this.runIdentity(query.run), arm_id: query.armId }),
+        this.rowsOf("observation", {
+          run_identity: query.run === undefined ? undefined : this.runIdentity(query.run),
+          arm_id: query.armId,
+        }),
         options.select,
       );
     });
@@ -679,6 +682,21 @@ class SqliteStore implements Store {
       }
     }
     return { ...entry, sightings, locations: [...locations] };
+  }
+
+  listArtifactsFrom(source: RecordId<"source">): Versioned<ArtifactRecord>[] {
+    return this.read(() =>
+      this.all<{ id: string; identity: string }>(
+        `SELECT r.id, r.identity FROM records r
+         WHERE r.kind = 'artifact'
+           AND EXISTS (SELECT 1 FROM sightings s WHERE s.record_id = r.id AND s.source_id = ?)
+         ORDER BY r.seq`,
+        source,
+      ).map(({ id, identity }) => {
+        const group = this.all<RecordRow>(`${RECORD_SELECT} WHERE r.identity = ? ORDER BY r.seq`, identity);
+        return pick<ArtifactRecord>(identity, group, id as RecordId);
+      }),
+    );
   }
 
   relations(id: RecordId): Relations {

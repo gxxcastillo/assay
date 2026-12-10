@@ -1,16 +1,22 @@
 import type { Json, Known, MembershipSummary, OperationUsage, RunAttempt, Warning } from "@assay/records";
 import type {
   ArmReport,
-  AssessmentDetail,
+  ArtifactEntry,
+  AssessmentEvidenceReport,
   AssessmentListing,
   AssessmentReport,
   CallTotals,
   ConflictReport,
+  EvidenceFile,
+  FileReport,
   ImportSummary,
+  LinkedArtifactEntry,
+  ObservationReport,
   OutcomeCounts,
   ProjectListing,
   RunListing,
   RunReport,
+  SharedArtifactEntry,
 } from "@assay/inspect";
 import { describeKey } from "@assay/inspect";
 import type { RunStatus } from "@assay/store";
@@ -169,14 +175,15 @@ export function formatImport(
 
 // ---------------------------------------------------------------------------------------------
 
-function conflictLines(conflicts: readonly ConflictReport[]): string[] {
+/** `mark` says why the starred version is starred: a run reads a default, other views show an exact one. */
+function conflictLines(conflicts: readonly ConflictReport[], mark = "shown by default"): string[] {
   return conflicts.flatMap((c) => [
     indent(
       `${c.label}: ${plural(c.versions.length, "stored version")}; differs in ${c.differs.join(", ") || "(nothing in the evidence content)"}`,
     ),
     ...c.versions.map((v) =>
       indent(
-        `${v.selected ? "*" : "-"} ${shortId(v.id)} stored ${v.storedAt}${v.selected ? " (shown by default)" : ""}${
+        `${v.selected ? "*" : "-"} ${shortId(v.id)} stored ${v.storedAt}${v.selected ? ` (${mark})` : ""}${
           c.differs.length === 0
             ? ""
             : `  ${c.differs.map((f) => `${f}=${inline(v.fields[f], 80)}`).join("  ")}`
@@ -222,6 +229,69 @@ function assessmentLines(a: AssessmentReport, options: { members: boolean }): st
   ];
 }
 
+/** Which trial a file belongs to, with the id `show` takes for it. */
+function trialText(file: ArtifactEntry): string {
+  const arm = file.armId === null ? "" : `arm ${file.armId}, `;
+  const repetition = file.repetition === null ? "" : `, repetition ${file.repetition}`;
+  return `  [${arm}case ${file.caseId}${repetition}; ${shortId(file.observationId)}]`;
+}
+
+/**
+ * One group of files: its status counts, then the files that need attention, or every file with
+ * `all`. The title says what the files are evidence of, so no group is read as another.
+ */
+function fileLines<E extends EvidenceFile>(
+  title: string,
+  report: FileReport<E>,
+  all: boolean,
+  suffix: (file: E) => string = () => "",
+): string[] {
+  const counts = Object.entries(report.counts)
+    .filter(([, n]) => n > 0)
+    .map(([state, n]) => `${state} ${n}`)
+    .join(", ");
+  const shown = report.entries.filter((file) => all || file.attention);
+  return [
+    `${title} (${report.total}${report.verified ? ", verified now against the files they point at" : ", not verified"}): ${counts || "none"}`,
+    ...shown.map((a) =>
+      indent(
+        `${a.availability.padEnd(12)} ${a.name} (${a.locator}, ${a.size} bytes) ${shortId(a.id)}${a.reason === null ? "" : ` -- ${a.reason}`}${suffix(a)}`,
+      ),
+    ),
+    ...(shown.length === report.total
+      ? []
+      : [
+          indent(
+            `(${shown.length === 0 ? "none needs attention" : "the rest are available"}; use --artifacts to list every one)`,
+          ),
+        ]),
+  ];
+}
+
+const trialFileLines = (report: FileReport<ArtifactEntry>, all: boolean): string[] =>
+  fileLines("TRIAL ARTIFACTS", report, all, trialText);
+
+/** The run's own files, left out when it has none. */
+function sharedFileLines(report: FileReport<SharedArtifactEntry>, all: boolean): string[] {
+  return report.total === 0
+    ? []
+    : [
+        "",
+        ...fileLines("SHARED RUN ARTIFACTS", report, all),
+        indent("shared by the whole run: not the evidence of any one arm, trial or score"),
+      ];
+}
+
+function linkedFileLines(report: FileReport<LinkedArtifactEntry>, all: boolean): string[] {
+  return report.total === 0
+    ? []
+    : [
+        "",
+        ...fileLines("ASSESSMENT-LINKED ARTIFACTS", report, all),
+        indent("read by the operation that made this assessment"),
+      ];
+}
+
 function armLines(arm: ArmReport): string[] {
   return [
     indent(
@@ -247,13 +317,6 @@ export function formatRun(
           `working tree ${know(sourceState.dirty, (d) => (d ? "dirty" : "clean"))}`,
           `changed paths ${know(sourceState.changedPaths, (p) => (p.length === 0 ? "none" : p.join(", ")))}`,
         ].join("; ");
-  const artifactCounts = Object.entries(report.artifacts.counts)
-    .filter(([, n]) => n > 0)
-    .map(([state, n]) => `${state} ${n}`)
-    .join(", ");
-  const shownArtifacts = report.artifacts.entries.filter(
-    (a) => options.artifacts || (a.availability !== "captured" && a.availability !== "referenced"),
-  );
   return lines(
     `run ${key.runId}   (${key.scheme}, suite ${report.suite})${report.selection.armId === null ? "" : `   -- arm ${report.selection.armId} only`}`,
     indent(`record      ${report.id === null ? "none yet" : shortId(report.id)}`),
@@ -302,10 +365,13 @@ export function formatRun(
       : indent(
           `lineage: ${plural(report.lineage.derived, "trial")} replay or reuse a saved result (each is linked to its original, so none is an independent repetition and none adds spend); ${report.lineage.independent} independent`,
         ),
+    options.trials || report.trials.length === 0
+      ? undefined
+      : indent("(--trials lists each trial with the id `assay show` takes to show its evidence)"),
     options.trials
       ? [
           "",
-          `TRIALS (${report.trials.length})`,
+          `TRIALS (${report.trials.length}): \`assay show <observation id>\` shows one trial's evidence`,
           ...report.trials.map((t) =>
             indent(
               `${describeKey(t.key)}${t.conflict ? " [CONFLICT]" : ""}: ${t.outcome}; origin ${t.origin}; ${
@@ -322,7 +388,7 @@ export function formatRun(
                 t.derivedFrom === null
                   ? ""
                   : `; derived from ${t.derivedFrom.key === null ? shortId(t.derivedFrom.id) : describeKey(t.derivedFrom.key)} (${shortId(t.derivedFrom.id)})`
-              }`,
+              }; ${shortId(t.id)}`,
             ),
           ),
         ]
@@ -341,20 +407,16 @@ export function formatRun(
           ),
         ),
     "",
-    `ARTIFACTS (${report.artifacts.total}${report.artifacts.verified ? ", verified now against the files they point at" : ", not verified"}): ${artifactCounts || "none"}`,
-    shownArtifacts.map((a) =>
-      indent(
-        `${a.availability.padEnd(12)} ${a.name} (${a.locator}, ${a.size} bytes) ${shortId(a.id)}${a.reason === null ? "" : ` -- ${a.reason}`}`,
-      ),
-    ),
-    options.artifacts || shownArtifacts.length === report.artifacts.total
-      ? undefined
-      : indent("(the rest are available; use --artifacts to list every one)"),
+    trialFileLines(report.artifacts, options.artifacts),
+    sharedFileLines(report.sharedArtifacts, options.artifacts),
     "",
     `ASSESSMENTS (${report.assessments.length})`,
     report.assessments.length === 0
       ? indent("none")
       : report.assessments.flatMap((a) => assessmentLines(a, options)),
+    report.assessments.length === 0
+      ? undefined
+      : indent("(`assay show <assessment id>` shows the evidence behind one)"),
     "",
     report.conflicts.length === 0
       ? "CONFLICTS: none"
@@ -365,7 +427,10 @@ export function formatRun(
   );
 }
 
-export function formatAssessment(detail: AssessmentDetail, options: { members: boolean }): string {
+export function formatAssessment(
+  detail: AssessmentEvidenceReport,
+  options: { artifacts: boolean; members: boolean },
+): string {
   const a = detail.assessment;
   return lines(
     `assessment ${a.label} ${shortId(a.id)}   (run ${a.run.runId}, ${a.run.scheme}, suite ${a.suite})`,
@@ -378,7 +443,49 @@ export function formatAssessment(detail: AssessmentDetail, options: { members: b
     "",
     assessmentLines(a, options),
     "",
-    detail.conflicts.length === 0 ? "CONFLICTS: none" : ["CONFLICTS", ...conflictLines(detail.conflicts)],
+    trialFileLines(detail.artifacts, options.artifacts),
+    indent("outputs of the exact trial versions this assessment's members judged"),
+    sharedFileLines(detail.sharedArtifacts, options.artifacts),
+    linkedFileLines(detail.linkedArtifacts, options.artifacts),
+    "",
+    detail.conflicts.length === 0
+      ? "CONFLICTS: none"
+      : ["CONFLICTS", ...conflictLines(detail.conflicts, "shown here")],
+  );
+}
+
+export function formatObservation(report: ObservationReport, options: { artifacts: boolean }): string {
+  const key = report.key;
+  return lines(
+    `observation ${shortId(report.id)}   (run ${key.runId}, ${key.scheme}, suite ${report.suite})`,
+    indent(`project     ${report.project}`),
+    indent(
+      `run         ${report.run === null ? "run record not stored" : `${shortId(report.run.id)} (\`assay show\` with this id shows the whole run)`}`,
+    ),
+    indent(`arm         ${report.armId ?? "missing (a legacy source names no arms)"}`),
+    indent(`case        ${report.caseId}`),
+    indent(`repetition  ${report.repetition ?? "missing (a legacy source numbers no repetitions)"}`),
+    indent(`outcome     ${report.outcome}`),
+    report.error === null ? undefined : indent(`error       ${report.error}`),
+    report.conflict
+      ? indent(
+          `versions    CONFLICT: ${plural(report.versions, "stored version")} of this trial; this is the one named`,
+        )
+      : undefined,
+    "",
+    report.run === null
+      ? "run record not stored, so its warnings are unknown"
+      : report.warnings.length === 0
+        ? "warnings: none"
+        : warningLines(report.warnings),
+    "",
+    // The header names the trial, so its files do not repeat it.
+    fileLines("TRIAL ARTIFACTS", report.artifacts, options.artifacts),
+    indent("outputs of this trial version only"),
+    "",
+    report.conflicts.length === 0
+      ? "CONFLICTS: none"
+      : ["CONFLICTS", ...conflictLines(report.conflicts, "shown here")],
   );
 }
 

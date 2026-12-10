@@ -18,13 +18,13 @@ A producer can check a saved manifest before any adapter accepts its protocol:
 assay check <directory-or-manifest> [--json]
 ```
 
-The same check is `checkResultsManifest(location): void` from `@assay/sdk/results`. It returns when the manifest passes and throws `ResultsFormatError` for every refusal of the source. It takes no declaration, reads `research-results.json` and no other file, and looks only at the format version and the schema: the fields, their types and the values the format itself fixes.
+The same check is `checkResultsManifest(location): void` from `@assay/sdk/results`. It returns when the manifest passes and throws `ResultsFormatError` for every refusal of the source. It takes no declaration, reads `research-results.json` and no other file, and looks only at the format version and the schema. The format has rules beyond the schema, which an import checks.
 
 Passing is not acceptance. An import still checks:
 
 | Pending check | What it covers |
 | --- | --- |
-| `manifest_consistency` | What the manifest's parts say about each other and about the declaration, including valid arm references and unique, contained evidence paths. |
+| `manifest_consistency` | What the manifest's parts say about each other and about the declaration, including valid arm references and unique, contained evidence paths. Also the format's other rules beyond the schema, such as no reserved warning code, `model` and `prompt` for an `ai` evaluator, a valid `settings.protocol.generic_rescore`, and `expectedCases` when there are cases. |
 | `protocol_acceptance` | Whether the adapter accepts the protocol, its revision, and per-case results. |
 | `case_consistency` | The case lines, and their agreement with the manifest. |
 | `referenced_file_verification` | Each listed file's presence, containment through links, size and digest. |
@@ -176,7 +176,7 @@ For readers of stored records and authors of adapters:
 
 The arrays are written as `JSON.stringify` writes them, with no spaces. An artifact's scope stays the `executionId` and its locator the real relative path. `@assay/sdk` exports the functions that build and recognize these names (`additionSourceId`, `additionArtifactName`, `additionOfSource`).
 
-Both prefixes are reserved. Any other kind of source an adapter imports must use no source id that starts with `research-results-addition:` and no artifact name that starts with `//research-results-addition:`. A listed path cannot start with `//`.
+These prefixes are reserved. Only research results, mapped by the shared reader, may use a source id that starts with `research-results:`. Any other kind of source an adapter imports must also use no source id that starts with `research-results-addition:` and no artifact name that starts with `//research-results-addition:`. A listed path cannot start with `//`.
 
 ## What the project declares
 

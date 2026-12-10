@@ -29,7 +29,7 @@ export default defineAdapter({
 
 The SDK testing entry point includes `referenceAdapter` and synthetic fixture builders.
 
-Source ids that start with `research-results-addition:` and artifact names that start with `//research-results-addition:` are reserved for [additions to research results](../libs/results/README.md#names-in-the-records); no other kind of source may use them.
+Source ids that start with `research-results-addition:` and artifact names that start with `//research-results-addition:` are reserved for [additions to research results](../libs/results/README.md#names-in-the-records); no other kind of source may use them. Source ids that start with `research-results:` are likewise reserved: only research results, mapped by the shared reader, may use them.
 
 ### Import duties
 

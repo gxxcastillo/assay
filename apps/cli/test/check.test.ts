@@ -196,7 +196,7 @@ describe("a refused manifest", () => {
 
   test("says which file it needs when the location holds none", async () => {
     const { directory, manifest, check } = study((m) => (m.privateKey = "private-value"));
-    const hint = "check needs research-results.json or the directory holding it";
+    const hint = "check needs research-results.json or the directory holding it, and permission to access it";
     renameSync(manifest, join(directory, "private-name.json"));
 
     for (const location of ["study", "study/private-name.json"]) {

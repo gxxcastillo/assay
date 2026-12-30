@@ -67,7 +67,7 @@ function positions(text: string, ...markers: string[]): number[] {
   });
 }
 
-const importRows = (project: TestProject, ...rows: SummaryRow[]): void => {
+const importRows = (project: TestProject, ...rows: Pick<SummaryRow, "records">[]): void => {
   const store = openStore({ project: "demo", path: project.storePath });
   try {
     for (const row of rows) store.importRecords(row.records);
@@ -222,7 +222,7 @@ describe("a clear comparison", () => {
     expect(text).toContain("INCOMPLETE (0)");
     expect(text).toMatch(/matched \(same key and digest\)\s+3 of 3/);
     expect(text).toContain(
-      "CASES: 0 of 3 distinct cases differ (0 on one side only, 0 of 3 shared cases differ in alignment, status, or a criterion tally); 3 unchanged and not listed",
+      "CASES: 0 of 3 distinct cases differ (0 on one side only, 0 of 3 shared cases differ in alignment, expectations, status, or a criterion tally); 3 unchanged and not listed",
     );
     expect(text).toContain("POLICY: none.");
   });
@@ -279,12 +279,39 @@ describe("a comparison with cases on one side only", () => {
     const text = (await project.cli(compareArgs(base.assessment, cand.assessment))).stdout;
 
     // The alignment table counts the 3 shared cases; the case list counts all 5 distinct ones.
-    expect(text).toMatch(/shared cases that differ in alignment, status, or a criterion tally\s+1 of 3/);
-    expect(text).toContain(
-      "CASES: 3 of 5 distinct cases differ (2 on one side only, 1 of 3 shared cases differ in alignment, status, or a criterion tally); 2 unchanged and not listed",
+    expect(text).toMatch(
+      /shared cases that differ in alignment, expectations, status, or a criterion tally\s+1 of 3/,
     );
-    expect(text).not.toMatch(/differ in alignment, status, or any criterion tally\s+\d+ of 5/);
+    expect(text).toContain(
+      "CASES: 3 of 5 distinct cases differ (2 on one side only, 1 of 3 shared cases differ in alignment, expectations, status, or a criterion tally); 2 unchanged and not listed",
+    );
+    expect(text).not.toMatch(/differ in alignment, expectations, status, or a criterion tally\s+\d+ of 5/);
     expect(text.match(/^ {2}(c|only-base|only-cand) {2}/gm)).toHaveLength(3);
+  });
+});
+
+describe("a case limit with cases that differ only in expectations", () => {
+  test("lists a changed result ahead of them", async () => {
+    const project = cli.create();
+    const row = (id: string, g: "passed" | "failed", expectations: string) => ({
+      id,
+      trials: [{ results: { g }, expectations }],
+    });
+    const base = directPopulation({
+      runId: "base",
+      cases: [row("a", "passed", "v1"), row("b", "passed", "v1")],
+    });
+    const cand = directPopulation({
+      runId: "cand",
+      cases: [row("a", "passed", "v2"), row("b", "failed", "v1")],
+    });
+    importRows(project, base, cand);
+
+    const text = (await project.cli(compareArgs(base.assessment, cand.assessment, "--cases", "1"))).stdout;
+
+    expect(text).toContain("CASES: 2 of 2 distinct cases differ");
+    expect(text).toMatch(/^ {2}b {2}/m);
+    expect(text).not.toMatch(/^ {2}a {2}/m);
   });
 });
 

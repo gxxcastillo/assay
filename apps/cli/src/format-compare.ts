@@ -167,7 +167,9 @@ function alignmentLines(report: ComparisonReport): string[] {
   }
   const shared = a.cases.shared;
   const union = a.cases.union;
-  const row = (name: string, n: number, of: number): string => indent(`${name.padEnd(56)} ${n} of ${of}`, 4);
+  const changedRow = "shared cases that differ in alignment, expectations, status, or a criterion tally";
+  const row = (name: string, n: number, of: number): string =>
+    indent(`${name.padEnd(changedRow.length)} ${n} of ${of}`, 4);
   return [
     "ALIGNMENT (cases are paired by case key and scenario digest)",
     ...wrap(a.repetitionRule, 2),
@@ -185,7 +187,7 @@ function alignmentLines(report: ComparisonReport): string[] {
     row("assessed on both sides", a.pairs.bothAssessed, shared),
     row("failed or interrupted", a.pairs.failed, shared),
     row("not assessed", a.pairs.unassessed, shared),
-    row("shared cases that differ in alignment, status, or a criterion tally", a.changedCases, shared),
+    row(changedRow, a.changedCases, shared),
   ];
 }
 
@@ -338,19 +340,24 @@ function casesLines(report: ComparisonReport, format: CompareFormat): string[] {
   const shared = report.cases.filter((c) => c.baseline !== null && c.candidate !== null);
   const sharedChanged = shared.filter((c) => c.changed).length;
   const oneSided = changed.length - sharedChanged;
-  // Cases whose identity or presence differs come first: they limit what the rest can claim.
+  // Cases whose identity or presence differs come first: they limit what the rest can claim. Cases that
+  // differ only in expectations come last, so they do not push a changed result past the case limit.
+  const matched = changed.filter((c) => c.alignment === "matched");
+  const resultsDiffer = (c: CaseEntry): boolean =>
+    c.baseline?.status !== c.candidate?.status || c.criteria.some((x) => x.changed);
   const ordered = [
     ...changed.filter((c) => c.alignment !== "matched"),
-    ...changed.filter((c) => c.alignment === "matched"),
+    ...matched.filter(resultsDiffer),
+    ...matched.filter((c) => !resultsDiffer(c)),
   ];
   const shown = format.cases === null ? ordered : ordered.slice(0, format.cases);
   return [
-    `CASES: ${changed.length} of ${report.cases.length} distinct cases differ (${oneSided} on one side only, ${sharedChanged} of ${shared.length} shared cases differ in alignment, status, or a criterion tally); ${report.cases.length - changed.length} unchanged and not listed`,
+    `CASES: ${changed.length} of ${report.cases.length} distinct cases differ (${oneSided} on one side only, ${sharedChanged} of ${shared.length} shared cases differ in alignment, expectations, status, or a criterion tally); ${report.cases.length - changed.length} unchanged and not listed`,
     ...(ordered.length === 0
       ? []
       : [
           ...wrap(
-            "Listed first: cases whose scenario identity or presence differs; then cases whose results differ. Record ids are shortened to 12 digits; --json has them in full.",
+            "Listed first: cases whose scenario identity or presence differs; then cases whose results differ; then cases where only the expectations differ. Record ids are shortened to 12 digits; --json has them in full.",
             2,
           ),
         ]),

@@ -332,7 +332,7 @@ export interface CaseEntry {
   readonly repetitionsDiffer: boolean;
   /** Criteria of the case (those either side records), for a case both sides assessed; empty otherwise. */
   readonly criteria: readonly CriterionChange[];
-  /** Whether the case differs in alignment, status, or any criterion tally. */
+  /** Whether the case differs in alignment, expectations, status, or any criterion tally. */
   readonly changed: boolean;
   /** Present only when a policy labelled criteria of this case; null otherwise. See `labelBasis`. */
   readonly label: Label | "mixed" | null;
@@ -371,7 +371,7 @@ export interface AlignmentCounts {
     readonly failed: number;
     readonly unassessed: number;
   };
-  /** Shared cases whose alignment, status, or any criterion tally differs between the sides. */
+  /** Shared cases whose alignment, expectations, status, or any criterion tally differs between the sides. */
   readonly changedCases: number;
 }
 

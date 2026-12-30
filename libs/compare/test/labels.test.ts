@@ -114,6 +114,8 @@ describe("a dataset or expectation difference is decided case by case when cases
     expect(caseOf(report, "same").label).toBe("improved");
     expect(caseOf(report, "moved").label).toBeNull();
     expect(caseOf(report, "moved").labelWithheld).toMatch(/different expectations/);
+    // It passes on both sides, and is still a changed case: the expected answer is not the same.
+    expect(caseOf(report, "moved").changed).toBe(true);
     expect(report.metrics[0]?.label).toBeNull();
     expect(report.metrics[0]?.labelWithheld).toMatch(/expectation_version_differs/);
   });

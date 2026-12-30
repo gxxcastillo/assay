@@ -282,7 +282,10 @@ export function alignCases(baseline: ResolvedSide, candidate: ResolvedSide): Ali
       repetitionsDiffer: bd.side.repetitions.assessed !== cd.side.repetitions.assessed,
       criteria,
       changed:
-        alignment !== "matched" || bd.side.status !== cd.side.status || criteria.some((x) => x.changed),
+        alignment !== "matched" ||
+        expectations === "differs" ||
+        bd.side.status !== cd.side.status ||
+        criteria.some((x) => x.changed),
       label: null,
       labelBasis: null,
       labelWithheld: null,

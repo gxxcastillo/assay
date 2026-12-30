@@ -86,6 +86,49 @@ describe("a dataset or expectation difference is decided case by case when cases
     expect(report.metrics[0]?.delta).toBeCloseTo(0.2);
   });
 
+  test("counts which side passed each criterion, over like-for-like cases only", () => {
+    const at = (id: string, g: "passed" | "failed", expectations = "v1") => ({
+      id,
+      trials: [{ results: { g }, expectations }],
+    });
+    const report = compared(
+      pair(
+        {
+          cases: [
+            at("a", "passed"),
+            at("b", "passed"),
+            at("c", "failed"),
+            at("d", "failed"),
+            at("e", "passed"),
+          ],
+        },
+        {
+          cases: [
+            at("a", "passed"),
+            at("b", "failed"),
+            at("c", "passed"),
+            at("d", "failed"),
+            at("e", "failed", "v2"),
+          ],
+        },
+      ),
+      null,
+    );
+
+    expect(report.alignment).toMatchObject({
+      criteria: [
+        {
+          criterion: "g",
+          passedBoth: 1,
+          passedBaselineOnly: 1,
+          passedCandidateOnly: 1,
+          passedNeither: 1,
+          notCounted: 1,
+        },
+      ],
+    });
+  });
+
   test("only the cases assessed against different expectations are withheld", () => {
     const base = directPopulation({
       runId: "base",

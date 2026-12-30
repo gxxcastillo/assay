@@ -86,7 +86,7 @@ Compares two assessments and prints what can and cannot be said about the pair. 
 
 1. **Comparability.** Start with `CLEAR`, `INCOMPLETE`, or `INCOMPARABLE` and their flags. An incomparable pair can still have useful counts. The flags explain which conclusions the evidence supports.
 2. **Both sides.** Check each assessment's resolved run version, arm, evaluator, dataset, counts, and review coverage. Calls, cost and origin read `missing` where they are unknown, as in `show`; in JSON the side's `execution.callsRecorded` is `false`, and neither its totals nor its origins, the per-trial ones under `cases` included, mean anything.
-3. **Alignment.** Check shared and unmatched cases and their denominators. A case matched by id alone has unknown input equivalence.
+3. **Alignment.** Check shared and unmatched cases and their denominators. For each criterion it counts the shared cases passed by both sides, one side only, or neither; cases that are not like for like in themselves, or have no single verdict on a side, are reported as not counted. These counts are given even for an incomparable pair. A case matched by id alone has unknown input equivalence.
 4. **Metrics.** A delta needs two computed values under one definition. For aggregate-only results the sides also need an established shared context.
 5. **Changed cases.** Read the differences and follow observation IDs with `assay show <id>`. `--cases` limits the text list.
 

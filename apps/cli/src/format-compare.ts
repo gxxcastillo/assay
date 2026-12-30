@@ -188,6 +188,19 @@ function alignmentLines(report: ComparisonReport): string[] {
     row("failed or interrupted", a.pairs.failed, shared),
     row("not assessed", a.pairs.unassessed, shared),
     row(changedRow, a.changedCases, shared),
+    ...(a.criteria.length === 0
+      ? []
+      : [
+          indent(
+            `passes by criterion on the ${shared} cases on both sides (cases not like for like in themselves, or with no single verdict on a side, are not counted; COMPARABILITY above still applies):`,
+          ),
+          ...a.criteria.map((x) =>
+            indent(
+              `${inline(x.criterion, 60)}: both ${x.passedBoth}, baseline only ${x.passedBaselineOnly}, candidate only ${x.passedCandidateOnly}, neither ${x.passedNeither}, not counted ${x.notCounted}`,
+              4,
+            ),
+          ),
+        ]),
   ];
 }
 

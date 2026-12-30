@@ -27,6 +27,7 @@ export type {
   CriterionCoverage,
   CriterionEvidence,
   CriterionJudgement,
+  CriterionOverlap,
   CriterionTally,
   EvidenceLink,
   Flag,

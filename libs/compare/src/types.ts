@@ -373,6 +373,27 @@ export interface AlignmentCounts {
   };
   /** Shared cases whose alignment, expectations, status, or any criterion tally differs between the sides. */
   readonly changedCases: number;
+  /** For each criterion, which side passed it on each shared case; ordered by name. */
+  readonly criteria: readonly CriterionOverlap[];
+}
+
+/**
+ * One criterion over the shared cases: the five counts add up to `cases.shared`. Counts of verdicts, not
+ * a judgment of quality, and given even when the pair is flagged incomparable: only per-case reasons leave
+ * a case out.
+ */
+export interface CriterionOverlap {
+  readonly criterion: string;
+  readonly passedBoth: number;
+  readonly passedBaselineOnly: number;
+  readonly passedCandidateOnly: number;
+  readonly passedNeither: number;
+  /**
+   * Cases that are not like for like (input or expectations not shown to be the same, not completely
+   * assessed, repetition counts differ, evidence not intact), and cases where a side's repetitions are not
+   * all passed or all not met.
+   */
+  readonly notCounted: number;
 }
 
 export interface AlignmentUnavailable {

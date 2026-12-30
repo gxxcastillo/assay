@@ -5,6 +5,7 @@ import { caseIntegrity } from "./integrity";
 import { tallyCriterion } from "./side";
 import type { ResolvedSide } from "./side";
 import type {
+  CriterionOverlap,
   Alignment,
   AlignmentCounts,
   CaseEntry,
@@ -148,6 +149,36 @@ function criteriaOf(b: CaseData, c: CaseData): CriterionChange[] {
       labelWithheld: null,
       evidence: { baseline: evidenceOf(b, criterion), candidate: evidenceOf(c, criterion) },
     };
+  });
+}
+
+/** Whether every one of a side's verdicts passed, every one was not met, or neither. */
+function verdictOf(t: CriterionTally): "passed" | "not_met" | null {
+  const other = t.failed + t.unevaluated + t.inapplicable + t.missing;
+  if (other > 0) return null;
+  if (t.passed > 0 && t.notMet === 0) return "passed";
+  return t.notMet > 0 && t.passed === 0 ? "not_met" : null;
+}
+
+function overlapOf(
+  shared: readonly CaseEntry[],
+  notComparable: ReadonlyMap<string, string>,
+): CriterionOverlap[] {
+  const names = [...new Set(shared.flatMap((e) => e.criteria.map((x) => x.criterion)))].sort(compareText);
+  return names.map((criterion) => {
+    const counts = { passedBoth: 0, passedBaselineOnly: 0, passedCandidateOnly: 0, passedNeither: 0 };
+    let notCounted = 0;
+    for (const entry of shared) {
+      const found = notComparable.has(entry.caseKey)
+        ? undefined
+        : entry.criteria.find((x) => x.criterion === criterion);
+      const b = found === undefined ? null : verdictOf(found.baseline);
+      const c = found === undefined ? null : verdictOf(found.candidate);
+      if (b === null || c === null) notCounted += 1;
+      else if (b === "passed") counts[c === "passed" ? "passedBoth" : "passedBaselineOnly"] += 1;
+      else counts[c === "passed" ? "passedCandidateOnly" : "passedNeither"] += 1;
+    }
+    return { criterion, ...counts, notCounted };
   });
 }
 
@@ -308,6 +339,7 @@ export function alignCases(baseline: ResolvedSide, candidate: ResolvedSide): Ali
     unmatchedCandidate: count("unmatched_candidate"),
     pairs: { bothAssessed: pairs("both_assessed"), failed: pairs("failed"), unassessed: pairs("unassessed") },
     changedCases: shared.filter((e) => e.changed).length,
+    criteria: overlapOf(shared, notComparable),
   };
   const inconsistent = (data: Map<string, CaseData>): number =>
     [...data.values()].filter((d) => d.side.digest.state === "inconsistent").length;

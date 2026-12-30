@@ -310,6 +310,7 @@ describe("a case limit with cases that differ only in expectations", () => {
     const text = (await project.cli(compareArgs(base.assessment, cand.assessment, "--cases", "1"))).stdout;
 
     expect(text).toContain("CASES: 2 of 2 distinct cases differ");
+    expect(text).toContain('"g": both 0, baseline only 1, candidate only 0, neither 0, not counted 1');
     expect(text).toMatch(/^ {2}b {2}/m);
     expect(text).not.toMatch(/^ {2}a {2}/m);
   });
